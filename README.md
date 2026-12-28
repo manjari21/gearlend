@@ -5,6 +5,8 @@
 
 A clickable product demo of a campus marketplace where students and staff rent sports gear from each other. It covers both sides of a rental, from finding gear to settling the deposit.
 
+**[Open the live demo](https://manjari21.github.io/gearlend/)**
+
 > Student product concept. Not affiliated with or endorsed by Northeastern University. All people, listings, reviews and payments are made-up samples.
 
 ![GearLend home page in light mode](docs/home-light.png)

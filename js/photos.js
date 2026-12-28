@@ -4,7 +4,7 @@ const Photos = (() => {
   const random = seed => () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   const W = 640, H = 480;
   async function drawing(gear, surface, damage) {
-    const svg = art(gear, surface, { damage }).replace('<svg class="art"', `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"`).replace('class="lift"', 'style="filter:drop-shadow(5px 8px 0 rgb(10 12 40/.24))"');
+    const svg = art(gear, surface, { damage }).replace('<svg class="art"', `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"`);
     const img = new Image(); img.src = 'data:image/svg+xml,' + encodeURIComponent(svg); await img.decode(); return img;
   }
   // seed 0 gives the clean picture. how: 1 is a normal handheld change

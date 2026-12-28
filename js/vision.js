@@ -5,14 +5,14 @@
 // list of numbers describing what it sees. Every square in the return photo is
 // compared with nearby squares in the pickup photo, so a small change in
 // camera position doesn't count. Squares with no good match are likely new
-// marks, and their total strength gives one of three answers.
+// marks, and if they add up to enough, the check reports damage.
 const Vision = (() => {
   const SIDE = 448, GRID = 32, DIM = 384, REACH = 2;
   // FLOOR: how different a square must be to count.
-  // CUTS: score needed for some damage, then severe. Both come from the test.
+  // CUTS: total needed to report damage. Both were set on the practice gear.
   const { floor: FLOOR, cuts: CUTS } = AI_RESULTS;
-  // It can't reliably tell minor from moderate, so it doesn't claim to
-  const SAYS = ['No clear change', 'Some damage', 'Severe damage'];
+  // It can't reliably judge how bad damage is, so it doesn't claim to
+  const SAYS = ['No clear change', 'Damage found'];
   let worker, next = 0, progress = () => {}, loaded = false;
   const waiting = {};
 
@@ -49,10 +49,10 @@ const Vision = (() => {
     const a = await describe(before), b = await describe(after), map = compare(a, b), score = total(map);
     return { map: [...map].map(d => +d.toFixed(2)), score: +score.toFixed(2), level: grade(score) };
   }
-  // Paint the changed squares over the return photo
+  // Paint the changed squares over the return photo, leaving out the faintest
   function heat(canvas, map) {
     const s = document.createElement('canvas'); s.width = s.height = GRID; const g = s.getContext('2d'), d = g.createImageData(GRID, GRID);
-    map.forEach((v, i) => d.data.set([255, 0, 110, Math.max(0, Math.min(1, (v - FLOOR + .06) / .22)) * 215], i * 4)); g.putImageData(d, 0, 0);
+    map.forEach((v, i) => d.data.set([255, 0, 110, Math.max(0, Math.min(1, (v - FLOOR - .05) / .2)) * 215], i * 4)); g.putImageData(d, 0, 0);
     canvas.width = 640; canvas.height = 480; const c = canvas.getContext('2d'); c.imageSmoothingQuality = 'high'; c.drawImage(s, 0, 0, 640, 480);
   }
   return { base: '', describe, compare, total, grade, check, heat, SAYS, FLOOR, CUTS, get loaded() { return loaded; } };

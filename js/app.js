@@ -7,6 +7,7 @@ const cents = n => Math.round(n * 100) / 100;
 const fmt = (n, o = { weekday: 'short', month: 'short', day: 'numeric' }) => day(n).toLocaleDateString('en-US', o);
 const range = ([a, b]) => a === b ? fmt(a) : `${fmt(a)} to ${fmt(b)}`;
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const place = i => 'the ' + SPOTS[i].toLowerCase();
 const surfaceName = id => SURFACES.find(s => s.id === id).name;
 
 const PATHS = {
@@ -21,7 +22,7 @@ const star = v => `<span class="star"><svg viewBox="0 0 20 20" aria-hidden="true
 const face = id => `<span class="face" style="background:${PEOPLE[id].color}" aria-hidden="true">${PEOPLE[id].name.replace('Dr. ', '').split(' ').map(x => x[0]).slice(0, 2).join('')}</span>`;
 
 // ---------- state ----------
-const KEY = 'gearlend-demo-1', STAMP = TODAY.toDateString();
+const KEY = 'gearlend-2', STAMP = TODAY.toDateString();
 const fresh = () => ({
   stamp: STAMP, role: 'renter', lender: 'jason', dates: null, q: '', cat: '', max: 40, sort: 'best', free: false,
   watch: ['golf'], seen: false, tour: true, added: [], threads: {},
@@ -55,7 +56,7 @@ function toast(t, undo) {
   if (undo) el.insertAdjacentHTML('beforeend', '<button data-act="undo">Undo</button>');
   el.className = 'on'; clearTimeout(toast.t); toast.t = setTimeout(() => el.className = '', undo ? 6000 : 3200);
 }
-const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const calm = Still;
 // Count a money value from one number to the next
 function roll(el, from, to) {
   if (!el || calm.matches || from == null || from === to) return;
@@ -72,7 +73,7 @@ function suggestions(input) {
   const q = input.value.trim().toLowerCase(), ul = input.nextElementSibling;
   const places = q ? SURFACES.filter(s => s.name.toLowerCase().includes(q)) : [];
   const found = (q ? all().filter(x => matches(x, q)).sort((a, b) => b.title.toLowerCase().includes(q) - a.title.toLowerCase().includes(q)) : all().filter(x => isFree(x, weekend()))).slice(0, q ? 5 : 4);
-  ul.innerHTML = (q ? '' : '<li class="sughead" role="presentation">Free this weekend</li>') + places.map(s => `<li role="option" aria-selected="false" data-act="cat" data-c="${s.id}"><span class="pic"><svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${SURFACE[s.id]}</svg></span><span>All ${s.name.toLowerCase()} gear</span></li>`).join('')
+  ul.innerHTML = (q ? '' : '<li class="sughead" role="presentation">Free this weekend</li>') + places.map(s => `<li role="option" aria-selected="false" data-act="cat" data-c="${s.id}"><span class="pic">${scene(s.id)}</span><span>All ${s.name.toLowerCase()} gear</span></li>`).join('')
     + found.map(x => `<li role="option" aria-selected="false" data-act="open" data-id="${x.id}"><span class="pic">${art(x.gear, x.surface)}</span><span>${esc(x.title)}</span><b>${money(x.price)}</b></li>`).join('')
     + (q && !found.length && !places.length ? '<li class="sughead" role="presentation">No gear matches that yet</li>' : '');
   [...ul.querySelectorAll('[role=option]')].forEach((li, i) => li.id = `${input.id}-o${i}`);
@@ -86,9 +87,9 @@ const inPick = n => S.dates && n >= S.dates[0] && n <= S.dates[1] ? ' pick' : ''
 const strip = it => `<div class="strip" role="img" aria-label="${Array.from({ length: 7 }, (_, n) => fmt(n, { weekday: 'long' }) + (isBusy(it, n) ? ' not available' : ' free')).join(', ')}">${Array.from({ length: 7 }, (_, n) =>
   `<i ${isBusy(it, n) ? `class="no${inPick(n)}" title="${fmt(n)}: not available"` : `class="yes${inPick(n)}" title="${fmt(n)}: free. Click to book" data-act="cellday" data-id="${it.id}" data-n="${n}"`}>${fmt(n, { weekday: 'narrow' })}</i>`).join('')}</div>`;
 
-function card(it) {
+function card(it, i = 0) {
   const p = PEOPLE[it.owner], q = S.dates && quote(it, S.dates), ok = !S.dates || isFree(it, S.dates), on = S.watch.includes(it.id);
-  return `<article class="card${ok ? '' : ' taken'}">
+  return `<article class="card${ok ? '' : ' taken'}" data-id="${it.id}" style="--i:${i}">
     <a href="#item-${it.id}" aria-label="${esc(it.title)}">${art(it.gear, it.surface)}</a>
     <button class="heart${on ? ' on' : ''}" data-act="watch" data-id="${it.id}" aria-pressed="${on}" aria-label="Save ${esc(it.title)}">${icon('heart')}</button>
     <h3><a href="#item-${it.id}">${esc(it.title)}</a></h3>
@@ -122,18 +123,18 @@ function chrome() {
   const todo = S.rentals.filter(r => lend ? item(r.item).owner === S.lender && (r.stage === 0 || r.stage === 3 && !r.claimed) : r.stage === 1 || r.stage === 3 && r.claimed && !r.review).length;
   const badge = todo ? `<em>${todo}</em>` : '';
   $('#top').innerHTML = `<div class="bar">
-      <a class="logo" href="#home" aria-label="GearLend home"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15"/><path class="ring" d="M41 20.500A18 18 0 1 0 47.900 37H34"/><path class="tip" d="M35 28.500L23 37 35 45.500Z"/><circle cx="50.500" cy="16.500" r="6.500"/></svg>GearLend</a>
+      <a class="logo" href="#home" aria-label="GearLend home"><svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="lgr" x2="0" y2="1"><stop stop-color="#ff5347"/><stop offset=".5" stop-color="#d4231c"/><stop offset="1" stop-color="#a5140d"/></linearGradient><linearGradient id="lgw" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".6"/><stop offset="1" stop-color="#fff" stop-opacity=".06"/></linearGradient><radialGradient id="lgy" cx=".35" cy=".3" r=".8"><stop stop-color="#fbffd0"/><stop offset=".45" stop-color="#d8f032"/><stop offset="1" stop-color="#9db50f"/></radialGradient></defs><rect width="64" height="64" rx="17" fill="url(#lgr)"/><path d="M17 1.500H47A15.500 15.500 0 0 1 62.500 17V24Q34 34 1.500 26V17A15.500 15.500 0 0 1 17 1.500Z" fill="url(#lgw)"/><path fill="none" stroke="#fff" stroke-width="8" d="M41 20.500A18 18 0 1 0 47.900 37H34"/><path fill="#fff" d="M35 28.500L23 37 35 45.500Z"/><circle cx="50.500" cy="16.500" r="6.500" fill="url(#lgy)"/></svg>GearLend</a>
       <form id="find" role="search"><label class="vh" for="q">Search gear</label>${combo('q', 'Search skis, tents', here === 'browse' ? S.q : '')}<kbd aria-hidden="true">/</kbd><button aria-label="Search">${icon('search')}</button></form>
       <nav class="links" aria-label="Account"><a href="#rentals"${/rental/.test(here) ? ' aria-current="page"' : ''}>${lend ? 'Lending' : 'Rentals'}${badge}</a><a href="#messages"${here === 'messages' ? ' aria-current="page"' : ''}>Messages</a><a href="#list"${here === 'list' ? ' aria-current="page"' : ''}>List gear</a><a href="#check"${here === 'check' ? ' aria-current="page"' : ''}>AI check</a></nav>
       <div class="side" role="group" aria-label="Choose whose side to see"><button data-act="role" data-r="renter" aria-pressed="${!lend}">Renter</button><button data-act="role" data-r="lender" aria-pressed="${lend}">Lender</button></div>
       <button id="theme" role="switch" aria-label="Dark mode" data-act="theme"><i>${icon('sun')}${icon('moon')}</i></button>
       <span class="me" title="Viewing as ${esc(PEOPLE[me].name)}">${face(me)}<span>${esc(PEOPLE[me].short)}</span></span></div>`;
   $('#tabs').innerHTML = [['home', 'home', 'Browse'], ['rentals', 'bag', lend ? 'Lending' : 'Rentals', badge], ['messages', 'chat', 'Messages'], ['list', 'plus', 'List gear'], ['check', 'shield', 'AI check']].map(([h, i, t, b = '']) => `<a href="#${h}"${here === h ? ' aria-current="page"' : ''}>${icon(i)}${t}${b}</a>`).join('');
-  $('#foot').innerHTML = `<div><b>Rent, play, repeat.</b><p>GearLend is a student product concept. It isn’t affiliated with or endorsed by Northeastern University. All people, listings, reviews and payments here are made-up samples.</p></div>
-    <p>${MAKER.name ? `Designed by ${esc(MAKER.name)}<br>` : ''}${MAKER.linkedin ? `<a href="${esc(MAKER.linkedin)}">LinkedIn</a> ` : ''}${MAKER.portfolio ? `<a href="${esc(MAKER.portfolio)}">Portfolio</a> ` : ''}<a href="#about">About this demo</a> <button data-act="reset">Reset demo</button></p>`;
+  $('#foot').innerHTML = `<div><b>Rent, play, repeat.</b><p>Sports gear, shared across campus. People and listings shown are fictional, and no payments are taken.</p></div>
+    <p>${MAKER.name ? `Designed by ${esc(MAKER.name)}<br>` : ''}${MAKER.linkedin ? `<a href="${esc(MAKER.linkedin)}">LinkedIn</a> ` : ''}${MAKER.portfolio ? `<a href="${esc(MAKER.portfolio)}">Portfolio</a> ` : ''}<a href="#about">About GearLend</a> <button data-act="motion" aria-pressed="${!calm.matches}">Animations ${calm.matches ? 'off' : 'on'}</button> <button data-act="reset">Start over</button></p>`;
 }
 
-// ---------- guided demo ----------
+// ---------- quick tour ----------
 function tourStep() {
   const r = latest();
   if (S.rentals.some(x => x.id !== 'r1' && x.stage === 4)) return 5;
@@ -144,14 +145,15 @@ function tour() {
   const n = tourStep(), t = TOUR[n], el = $('#tour'), r = latest(), [p, id] = route();
   const there = n === 1 ? p === 'item' : n > 1 && n < 5 && p === 'rental' && id === r.id;
   document.body.classList.toggle('touring', S.tour);
-  if (!S.tour) { el.innerHTML = `<button class="reopen" data-act="tour">Guided demo</button>`; return; }
-  el.innerHTML = `<div class="dock${there ? ' at' : ''}"><div class="pips" aria-hidden="true">${TOUR.map((_, i) => `<i class="${i < n ? 'done' : i === n ? 'now' : ''}"></i>`).join('')}</div>
-    <div class="say"><b>${t ? `Step ${n + 1} of 5: ${t.do}` : 'That’s a full rental, start to finish.'}</b><p>${t ? t.why : 'Next, try listing gear as a lender, or read how the demo was put together.'}</p></div>
-    ${there ? '' : `<button class="go" data-act="${t ? 'step' : 'about'}">${t ? 'Take me there' : 'About this demo'}</button>`}<button class="x" data-act="tour" aria-label="Hide guided demo">Hide</button></div>`;
+  const how = !$('.dock', el) ? ' in' : tour.last !== n ? ' next' : ''; tour.last = n;
+  if (!S.tour) { el.innerHTML = `<button class="reopen" data-act="tour">Quick tour</button>`; return; }
+  el.innerHTML = `<div class="dock${there ? ' at' : ''}${how}"><div class="pips" aria-hidden="true">${TOUR.map((_, i) => `<i class="${i < n ? 'done' : i === n ? 'now' : ''}"></i>`).join('')}</div>
+    <div class="say"><b>${t ? `Step ${n + 1} of 5: ${t.do}` : 'That’s a full rental, start to finish.'}</b><p>${t ? t.why : 'Next, try listing gear as a lender, or read about the thinking behind GearLend.'}</p></div>
+    ${there ? '' : `<button class="go" data-act="${t ? 'step' : 'about'}">${t ? 'Take me there' : 'About GearLend'}</button>`}<button class="x" data-act="tour" aria-label="Hide the tour">Hide</button></div>`;
 }
 
 // ---------- pages ----------
-let edited = false, demoLevel = 2, pick = null, month = 0, spot = 0, shot = 'after', draft = null;
+let edited = false, wear = 2, pick = null, month = 0, spot = 0, shot = 'after', draft = null;
 const BOX = ['0 0 400 300', '120 40 180 135', '110 130 180 135'];
 const HERO = [['skis', 'skis', 'Skis'], ['basketball', 'basketball', 'Basketball'], ['tennis', 'tennis', 'Racket'], ['skates', 'skates', 'Skates']];
 
@@ -159,11 +161,11 @@ const pages = {
   home() {
     const free = all().filter(x => isFree(x, S.dates || weekend())).slice(0, 8);
     return `<section class="hero">
-      <svg class="floor" viewBox="0 0 1200 560" preserveAspectRatio="xMaxYMid slice" aria-hidden="true"><path d="M0 0H1200V560H0Z" class="f1"/><path d="M760 0H1200V560H760Z" class="f2"/><circle cx="760" cy="280" r="150" fill="#23309b"/><g fill="none" stroke="#fff" stroke-width="8"><path d="M760 0V560"/><circle cx="760" cy="280" r="150"/><path d="M1200 120H1010V440H1200M1010 180A100 100 0 0 0 1010 380"/></g><path d="M0 540H1200" stroke="#f7a823" stroke-width="5" fill="none"/></svg>
+      ${panorama()}
       <div class="heroin"><div class="pitch"><h1>Rent sports gear from people on campus</h1><p>Skis for a weekend, a racket for an evening. Everyone here has a verified campus ID.</p>
         <form id="when"><label for="hq">What do you need?</label>${combo('hq', 'Try skis or tent')}<label for="hd">When?</label><select id="hd" data-field="dates">${dateOptions()}</select><button>See what’s free</button></form></div>
-        <div class="kit">${HERO.map(([id, g, n]) => `<a class="k-${g}" href="#item-${id}">${cutout(g)}<span>${n} <b>${money(item(id).price)}</b> a day</span></a>`).join('')}</div></div></section>
-    <nav class="surfaces" aria-label="Browse by surface">${SURFACES.map(s => `<button data-act="cat" data-c="${s.id}"><svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${SURFACE[s.id]}</svg><span>${s.name} <small>${all().filter(x => x.surface === s.id).length}</small></span></button>`).join('')}</nav>
+        <div class="kit">${HERO.map(([id, g, n], i) => `<a class="k-${g}" style="--i:${i}" href="#item-${id}">${cutout(g)}<span>${n} <b>${money(item(id).price)}</b> a day</span></a>`).join('')}</div></div></section>
+    <nav class="surfaces" aria-label="Browse by surface">${SURFACES.map((s, i) => `<button data-act="cat" data-c="${s.id}" style="--i:${i}">${scene(s.id)}<span>${s.name} <small>${all().filter(x => x.surface === s.id).length}</small></span></button>`).join('')}</nav>
     <section class="wrap"><div class="head"><h2>${S.dates ? 'Free ' + range(S.dates) : 'Free this weekend'}</h2><a href="#browse">See all gear</a></div><div class="grid">${free.map(card).join('')}</div><p class="key"><i class="yes"></i> free <i class="no"></i> not available, for the next seven days</p></section>
     <section class="earn"><div class="wrap two"><div><h2>What could your closet earn?</h2><p>Pick something you own and how often you’d lend it. You keep the full daily price. Renters pay the service fee.</p><a class="btn yel" href="#list">List your gear</a></div>
       <div class="calc"><label for="eg">Your gear</label><select id="eg">${LISTINGS.slice().sort((a, b) => a.title.localeCompare(b.title)).map(x => `<option value="${x.id}"${x.id === 'snowboard' ? ' selected' : ''}>${esc(x.title)}</option>`).join('')}</select><label for="ed">Days lent each month: <b id="edn">6</b></label><input id="ed" type="range" min="1" max="20" value="6"><p class="sum" id="esum"></p></div></div></section>
@@ -197,12 +199,12 @@ const pages = {
 
   rentals() {
     const lend = S.role === 'lender', mine = S.rentals.filter(r => lend ? item(r.item).owner === S.lender : true);
-    const row = r => { const it = item(r.item); return `<a class="row" href="#rental-${r.id}">${art(it.gear, it.surface)}<div><b>${esc(it.title)}</b><p>${range(r.dates)}</p><p>${lend ? 'Rented by Waverly' : 'From ' + esc(PEOPLE[it.owner].short)}</p></div><span class="tag t${r.stage}">${status(r)}</span></a>`; };
+    const row = (r, i) => { const it = item(r.item); return `<a class="row" href="#rental-${r.id}" style="--i:${i}">${art(it.gear, it.surface)}<div><b>${esc(it.title)}</b><p>${range(r.dates)}</p><p>${lend ? 'Rented by Waverly' : 'From ' + esc(PEOPLE[it.owner].short)}</p></div><span class="tag t${r.stage}">${status(r)}</span></a>`; };
     const open = mine.filter(r => LIVE(r) && r.stage < 4), past = mine.filter(r => !open.includes(r));
     const earned = mine.filter(r => LIVE(r) && r.stage > 0).reduce((s, r) => s + quote(item(r.item), r.dates).rent, 0);
     const owned = all().filter(x => x.owner === S.lender);
     return `<section class="wrap narrow"><h1>${lend ? `${esc(PEOPLE[S.lender].short)}’s lending` : 'Your rentals'}</h1>
-      ${lend ? `<dl class="nums"><div><dt>Earned in this demo</dt><dd>${money(earned)}</dd></div><div><dt>Listings</dt><dd>${owned.length}</dd></div><div><dt>Requests waiting</dt><dd>${mine.filter(r => r.stage === 0).length}</dd></div></dl>` : ''}
+      ${lend ? `<dl class="nums"><div><dt>Earned so far</dt><dd>${money(earned)}</dd></div><div><dt>Listings</dt><dd>${owned.length}</dd></div><div><dt>Requests waiting</dt><dd>${mine.filter(r => r.stage === 0).length}</dd></div></dl>` : ''}
       <h2>In progress</h2>${open.length ? open.map(row).join('') : `<div class="empty"><p>${lend ? 'No requests yet. Switch to the renter side and send one to see it land here.' : 'Nothing booked. Find something for the weekend.'}</p><a class="btn" href="${lend ? '#list' : '#browse'}">${lend ? 'List gear' : 'Browse gear'}</a></div>`}
       ${past.length ? `<h2>Past</h2>${past.map(row).join('')}` : ''}
       ${lend ? `<h2>Your listings</h2><div class="grid">${owned.map(card).join('')}</div>` : ''}</section>`;
@@ -249,32 +251,32 @@ const pages = {
 
   about() {
     const bars = rows => rows.map(([n, v]) => `<div class="hb"><span>${n}</span><i style="width:${v / 7 * 60}%"></i><b>${v}</b></div>`).join('');
-    return `<section class="wrap narrow about"><h1>About this demo</h1><p class="lead">GearLend began as a four-person product course project in Spring 2025. This site turns that product requirements document into something you can click through.</p>
-      <h2>Lenders worry about trust, renters about quality</h2><p>We ran a small class survey. The counts are too low to prove demand, but they pointed at what to design first: proof of condition.</p><div class="bars"><div><h3>Hardest part of renting</h3>${bars(SURVEY.renters)}</div><div><h3>Hardest part of lending</h3>${bars(SURVEY.lenders)}</div></div><p class="hint">Number of mentions. Source: GearLend PRD appendix, Spring 2025.</p>
-      <h2>What the demo changes from the original plan</h2><dl class="changes"><div><dt>The deposit follows the gear’s value</dt><dd>Early screens tied it to the rental fee. A deposit of a few dollars can’t cover a scratched pair of skis, so it’s now about 20% of what the gear is worth, and at least $10.</dd></div><div><dt>Availability moved up</dt><dd>It was planned for a later release. Without it, renters have to message owners to learn what’s free, which is the problem with existing sites.</dd></div><div><dt>A person decides damage claims</dt><dd>The AI photo check only points out changes. The lender decides and the renter can ask for a review.</dd></div><div><dt>The AI check has a working prototype</dt><dd>The plan left it for the last quarter. Testing it early showed what it can and can’t do. <a href="#check">Try it and see the results</a></dd></div></dl>
+    return `<section class="wrap narrow about"><h1>About GearLend</h1><p class="lead">Good sports gear sits in closets while people nearby pay full price for a weekend. GearLend lets students and staff rent it from each other, with proof of condition at every handover.</p>
+      <h2>Lenders worry about trust, renters about quality</h2><p>An early survey pointed at what to design first: proof of condition. The counts are small, so they guide the design rather than prove demand.</p><div class="bars"><div class="tray"><h3>Hardest part of renting</h3>${bars(SURVEY.renters)}</div><div class="tray"><h3>Hardest part of lending</h3>${bars(SURVEY.lenders)}</div></div><p class="hint">Number of mentions, spring 2025.</p>
+      <h2>Decisions that shaped it</h2><dl class="changes"><div><dt>The deposit follows the gear’s value</dt><dd>A deposit tied to the rental fee would be a few dollars, which can’t cover a scratched pair of skis. It’s about 20% of what the gear is worth, and at least $10.</dd></div><div><dt>Availability comes first</dt><dd>Every card shows the next seven days, so renters don’t have to message owners just to learn what’s free.</dd></div><div><dt>A person decides damage claims</dt><dd>The AI photo check only points out changes. The lender decides and the renter can ask for a review.</dd></div><div><dt>The AI check was tested early</dt><dd>Testing showed what it can and can’t do, and that decided how much it’s allowed to say. <a href="#check">Try it and see the results</a></dd></div></dl>
       <h2>What would ship when</h2><dl class="changes"><div><dt>First release</dt><dd>Campus sign-in, listings, date booking, requests, messages, payment and deposit.</dd></div><div><dt>Next</dt><dd>Two-way ratings, plus syncing availability with lenders’ calendars.</dd></div><div><dt>Later</dt><dd>The AI photo check, once it’s tested on real gear photos, and an in-app wallet.</dd></div></dl>
-      <h2>What’s simulated</h2><p>Everything runs in your browser. There’s no sign-in and no real payment, messages are scripted, and you choose how the gear comes back. The AI photo check is real: it runs a small vision model on your device, using this site’s drawings as the photos. Your progress is saved on this device for the day.</p><p><a class="btn" href="#home">Try the demo</a></p></section>`;
+      <h2>What’s running here</h2><p>The AI photo check is real: a small vision model runs on your device and reads this site’s drawings as photos. People, listings and replies are samples, you choose how the gear comes back, and nothing is charged. Your progress is saved on this device for the day.</p><p><a class="btn" href="#home">Start browsing</a></p></section>`;
   },
   check: () => `<section class="wrap"><h1>AI photo check</h1><p class="lead">It compares pickup and return photos and marks what changed. A person still decides what it means. It runs on your device, so photos are never uploaded.</p><div id="try"></div></section>
     <section class="wrap acc"><h2 id="ah"></h2><div id="acc"></div></section>`,
-  lost: () => `<section class="wrap narrow"><h1>We couldn’t find that</h1><p>It may have been cleared when the demo reset.</p><a class="btn" href="#browse">Browse gear</a></section>`
+  lost: () => `<section class="wrap narrow"><h1>We couldn’t find that</h1><p>It may have been cleared when you started over.</p><a class="btn" href="#browse">Browse gear</a></section>`
 };
 
 const status = r => ({ 0: 'Waiting for approval', 1: 'Ready for pickup', 2: 'In use', 3: r.review ? 'In review' : r.claimed ? 'Claim sent' : 'Checking return', 4: 'Complete', declined: 'Declined', expired: 'Expired', cancelled: 'Cancelled' }[r.stage]);
-const flip = (r, side) => `<div class="demo"><p>${side === 'lender' ? `This part is ${esc(PEOPLE[item(r.item).owner].short)}’s to do.` : 'This part is Waverly’s to do.'}</p><button class="btn" data-act="flip" data-id="${r.id}" data-r="${side}">Switch to ${side === 'lender' ? esc(PEOPLE[item(r.item).owner].short) : 'Waverly'}</button></div>`;
+const flip = (r, side) => `<div class="hand"><p>${side === 'lender' ? `This part is ${esc(PEOPLE[item(r.item).owner].short)}’s to do.` : 'This part is Waverly’s to do.'}</p><button class="btn" data-act="flip" data-id="${r.id}" data-r="${side}">Switch to ${side === 'lender' ? esc(PEOPLE[item(r.item).owner].short) : 'Waverly'}</button></div>`;
 
 // ---------- AI photo check ----------
 const LEVELS = ['No damage', 'Minor', 'Moderate', 'Severe'];
 const levels = (act, on, extra = '', by = '') => `<div class="seg" role="group"${by ? ` aria-labelledby="${by}"` : ''}>${LEVELS.map((t, l) => `<button type="button" data-act="${act}" data-l="${l}" ${extra} aria-pressed="${l === on}">${t}</button>`).join('')}</div>`;
 // The lender's own choice. The AI may preselect "no damage", never a deduction
 const callOf = r => r.call ?? (r.claimed ? r.level : r.ai?.level === 0 ? 0 : undefined);
-const agrees = (ai, level) => ai === [0, 1, 1, 2][level];
+const agrees = (ai, level) => ai === (level ? 1 : 0);
 let job = null; // { key, error } while a check runs
 const aiWait = '<div class="aiwait"><p id="aistat" role="status">Starting the model</p><div class="split"><i id="aibar" style="width:4%"></i></div></div>';
 const aiIntro = Vision.loaded ? '' : ' The first check downloads a model of about 24 MB.';
 function aiBox(r) {
   if (job?.key === r.id && !job.error) return `<div class="ai"><b>AI photo check</b>${aiWait}</div>`;
-  if (r.ai) return `<div class="ai"><b>AI photo check: ${Vision.SAYS[r.ai.level].toLowerCase()}</b><p>${r.ai.level === 1 ? 'It can’t reliably judge how bad damage is, so that part is up to you.' : 'It can be wrong, so compare the photos yourself.'} <a href="#check">See how accurate it is</a></p></div>`;
+  if (r.ai) return `<div class="ai"><b>AI photo check: ${Vision.SAYS[r.ai.level].toLowerCase()}</b><p>${r.ai.level === 1 ? 'It can’t judge how bad the damage is, so that part is up to you.' : 'It can be wrong, so compare the photos yourself.'} <a href="#check">See how accurate it is</a></p></div>`;
   return `<div class="ai row2"><div><b>AI photo check</b><p>${job?.key === r.id ? esc(job.error) : `Marks what changed between the two photos. Runs on this device.${Vision.loaded ? '' : aiIntro}`}</p></div><button class="btn" data-act="ai" data-id="${r.id}">${job?.key === r.id ? 'Try again' : 'Run the check'}</button></div>`;
 }
 // Runs one check and keeps the progress text current
@@ -303,11 +305,11 @@ function tryView() {
   const own = T.src === 'own', full = T.before && T.after, busy = job?.key === 'try' && !job.error, R = T.res && Vision.SAYS[T.res.level];
   el.innerHTML = `<div class="trybar"><div class="seg two2" role="group" aria-label="Photos to compare"><button data-act="trysrc" data-s="sample" aria-pressed="${!own}">Sample gear</button><button data-act="trysrc" data-s="own" aria-pressed="${own}">Your photos</button></div>
       ${own ? '' : `<label class="vh" for="tg">Gear</label><select id="tg">${LISTINGS.map(l => `<option value="${l.gear}"${l.gear === T.gear ? ' selected' : ''}>${esc(l.title)}</option>`).join('')}</select>${levels('trylevel', T.level)}`}</div>
-    <div class="pairs">${['before', 'after'].map((k, i) => `<figure><div class="frame">${T[k] ? `<canvas class="photo" data-k="${k}" role="img" aria-label="${i ? 'Return' : 'Pickup'} photo"></canvas>${i ? '<canvas class="heat"></canvas>' : ''}` : ''}${own ? `<label class="drop${T[k] ? ' has' : ''}" for="up-${k}">${icon('camera')}<span>${T[k] ? 'Change photo' : `Add ${i ? 'return' : 'pickup'} photo`}</span></label><input class="vh" type="file" accept="image/*" id="up-${k}" data-k="${k}">` : ''}</div><figcaption>${i ? 'Return' : 'Pickup'}</figcaption></figure>`).join('')}</div>
+    <div class="pairs">${['before', 'after'].map((k, i) => `<figure><div class="frame${busy ? ' scan' : ''}">${T[k] ? `<canvas class="photo" data-k="${k}" role="img" aria-label="${i ? 'Return' : 'Pickup'} photo"></canvas>${i ? '<canvas class="heat"></canvas>' : ''}` : ''}${own ? `<label class="drop${T[k] ? ' has' : ''}" for="up-${k}">${icon('camera')}<span>${T[k] ? 'Change photo' : `Add ${i ? 'return' : 'pickup'} photo`}</span></label><input class="vh" type="file" accept="image/*" id="up-${k}" data-k="${k}">` : ''}</div><figcaption>${i ? 'Return' : 'Pickup'}</figcaption></figure>`).join('')}</div>
     <div class="ai" id="tryout">${busy ? `<b>AI photo check</b>${aiWait}` : R ? `<b class="big">${R}</b><p>${T.res.level ? 'Pink marks what changed. ' : 'It found nothing worth flagging. '}${own ? 'It hasn’t been tested on a proper set of real photos, so treat this as a rough guide.' : agrees(T.res.level, T.level) ? 'That matches how this sample was made.' : `This sample was made with ${RULES.bands[T.level].name.toLowerCase()}, so the AI got this one wrong.`}</p>${own ? '' : '<button class="btn ghost" data-act="tryagain">Retake these photos</button>'}`
       : `<p>${job?.error ? esc(job.error) : own && !full ? 'Add two photos of the same item from about the same spot. They stay on this device.' : `Ready to compare.${Vision.loaded ? '' : aiIntro}`}</p><button class="btn" data-act="tryrun" ${full ? '' : 'disabled'}>${job?.error ? 'Try again' : 'Run the check'}</button>`}</div>`;
   el.querySelectorAll('.photo').forEach(c => { c.width = 640; c.height = 480; c.getContext('2d').drawImage(T[c.dataset.k], 0, 0); });
-  paint();
+  paint(); Motion.glide();
 }
 
 function action(r, it, q, p) {
@@ -321,13 +323,13 @@ function action(r, it, q, p) {
   }
   if (r.stage === 1) {
     const n = r.photos.filter(Boolean).length;
-    return `<h2>Take three photos at pickup</h2><p>Meet at ${SPOTS[r.spot]} on ${fmt(r.dates[0])}. Log the condition together before the gear changes hands.</p><p class="hint">The demo skips ahead to pickup day.</p><div class="shots">${['Whole item', 'Close-up, top', 'Close-up, base'].map((t, i) => `<button data-act="snap" data-id="${r.id}" data-i="${i}" aria-pressed="${!!r.photos[i]}">${r.photos[i] ? art(it.gear, it.surface, { box: BOX[i] }) : icon('camera')}<span>${r.photos[i] ? t + ', saved' : t}</span></button>`).join('')}</div><button class="btn big" data-act="pickup" data-id="${r.id}" ${n < 3 ? 'disabled' : ''}>${n < 3 ? `${3 - n} more to go` : 'Confirm pickup'}</button>`;
+    return `<h2>Take three photos at pickup</h2><p>Meet at ${place(r.spot)} on ${fmt(r.dates[0])}. Log the condition together before the gear changes hands.</p><p class="hint">Time skips ahead to pickup day.</p><div class="shots">${['Whole item', 'Close-up, top', 'Close-up, base'].map((t, i) => `<button data-act="snap" data-id="${r.id}" data-i="${i}" aria-pressed="${!!r.photos[i]}">${r.photos[i] ? art(it.gear, it.surface, { box: BOX[i] }) : icon('camera')}<span>${r.photos[i] ? t + ', saved' : t}</span></button>`).join('')}</div><button class="btn big" data-act="pickup" data-id="${r.id}" ${n < 3 ? 'disabled' : ''}>${n < 3 ? `${3 - n} more to go` : 'Confirm pickup'}</button>`;
   }
-  if (r.stage === 2) return `<h2>Enjoy it. Due back ${fmt(r.dates[1])}</h2><p>Bring it to ${SPOTS[r.spot]}. The same three photos are taken again and compared with the originals.</p><fieldset class="pickdmg"><legend>For the demo, how does it come back?</legend>${[0, 1, 2, 3].map(l => `<button data-act="return" data-id="${r.id}" data-l="${l}">${art(it.gear, it.surface, { damage: l, box: '90 50 220 165' })}<span>${RULES.bands[l].name}</span></button>`).join('')}</fieldset>`;
+  if (r.stage === 2) return `<h2>Enjoy it. Due back ${fmt(r.dates[1])}</h2><p>Bring it to ${place(r.spot)}. The same three photos are taken again and compared with the originals.</p><fieldset class="pickdmg"><legend>Choose how it comes back</legend>${[0, 1, 2, 3].map(l => `<button data-act="return" data-id="${r.id}" data-l="${l}">${art(it.gear, it.surface, { damage: l, box: '90 50 220 165' })}<span>${RULES.bands[l].name}</span></button>`).join('')}</fieldset>`;
   if (r.stage === 3) {
     const call = callOf(r), C = RULES.bands[call || 0], c = cents(q.hold * r.cut / 100);
-    const compare = `<div class="compare" id="cmp">${art(it.gear, it.surface)}<div class="after">${art(it.gear, it.surface, { damage: r.level })}<canvas class="heat"></canvas></div><i></i><b>Pickup</b><b>Return</b><label class="vh" for="cut">Compare pickup and return photos</label><input id="cut" type="range" min="0" max="100" value="50"></div><p class="hint">Drag to compare.${r.ai?.level ? ' The AI marked what changed in pink.' : ''}</p>`;
-    if (r.review) return `<h2>A reviewer is looking at this</h2>${compare}<p>Someone who isn’t part of the rental compares both sets of photos. The ${money(q.hold)} stays on hold until they decide.</p><div class="demo"><p>Skip ahead to the decision.</p><button class="btn" data-act="decide" data-id="${r.id}">See the decision</button></div>`;
+    const compare = `<div class="compare${job?.key === r.id && !job.error ? ' scan' : ''}" id="cmp">${art(it.gear, it.surface)}<div class="after">${art(it.gear, it.surface, { damage: r.level })}<canvas class="heat"></canvas></div><i></i><b>Pickup</b><b>Return</b><label class="vh" for="cut">Compare pickup and return photos</label><input id="cut" type="range" min="0" max="100" value="34"></div><p class="hint">Drag to compare.${r.ai?.level ? ' The AI marked what changed in pink.' : ''}</p>`;
+    if (r.review) return `<h2>A reviewer is looking at this</h2>${compare}<p>Someone who isn’t part of the rental compares both sets of photos. The ${money(q.hold)} stays on hold until they decide.</p><div class="hand"><p>Skip ahead to the decision.</p><button class="btn" data-act="decide" data-id="${r.id}">See the decision</button></div>`;
     if (r.claimed) return lend ? `<h2>Claim sent for ${money(c)}</h2>${compare}<p>Waverly can accept it or ask for a review.</p>${flip(r, 'renter')}`
       : `<h2>${esc(p.short)} asked for ${money(c)} of your deposit</h2>${compare}<p>${esc(p.short)} chose ${C.name.toLowerCase()}, at ${r.cut}% of the deposit. ${r.ai ? `The AI check said “${Vision.SAYS[r.ai.level].toLowerCase()}”.` : `${esc(p.short)} decided without the AI check.`}</p><p>The other ${money(cents(q.hold - c))} comes back to you.</p><div class="btns"><button class="btn big" data-act="accept" data-id="${r.id}">Accept</button><button class="btn ghost" data-act="dispute" data-id="${r.id}">Ask for a review</button></div>`;
     if (!lend) return `<h2>${esc(p.short)} is checking the return</h2>${compare}<p>If all is well, your deposit is released, at the latest ${RULES.holdHours} hours after return. If ${esc(p.short)} proposes a deduction, you answer before anything is charged.</p>${flip(r, 'lender')}`;
@@ -350,7 +352,7 @@ function results() {
   $('#bh').textContent = q ? `Results for “${S.q.trim()}”` : S.cat ? surfaceName(S.cat) : S.saved ? 'Saved gear' : 'All gear';
   $('#count').textContent = plural(L.length, 'listing'); $('#ffl').textContent = S.dates ? 'Only gear free on my dates' : 'Only gear free this weekend';
   $('#chips').innerHTML = [[q, 'q', `“${esc(S.q.trim())}”`], [S.cat, 'cat', S.cat && surfaceName(S.cat)], [S.dates, 'dates', S.dates && range(S.dates)], [S.max < 40, 'max', `Up to ${money(S.max)}`], [S.free, 'free', S.dates ? 'Free on my dates' : 'Free this weekend'], [S.saved, 'saved', 'Saved']].filter(c => c[0]).map(([, k, t]) => `<button data-act="unchip" data-k="${k}" aria-label="Remove filter: ${t}">${t}${icon('x')}</button>`).join('');
-  $('#results').innerHTML = L.length ? L.map(card).join('') : `<div class="empty"><p>Nothing matches. Try other dates or a higher price.</p><button class="btn" data-act="clear">Clear filters</button></div>`;
+  Motion.flip($('#results'), () => $('#results').innerHTML = L.length ? L.map(card).join('') : `<div class="empty"><p>Nothing matches. Try other dates or a higher price.</p><button class="btn" data-act="clear">Clear filters</button></div>`);
 }
 function buyBox(id) {
   const it = item(id), el = $('#buy'); if (!it || !el) return;
@@ -360,7 +362,7 @@ function buyBox(id) {
     ${calendar(it, month)}<p class="hint">${pick ? `${range(pick)}. Tap a day to change.` : 'Tap your first day, then your last.'}</p>
     <label for="sp">Pickup spot</label><select id="sp">${SPOTS.map((s, i) => `<option value="${i}"${i === spot ? ' selected' : ''}>${s}</option>`).join('')}</select>
     ${q ? `<dl><div><dt>${plural(q.days, 'day')} at ${money(it.price)}</dt><dd>${money(q.rent)}</dd></div><div><dt>Service fee (10%)</dt><dd>${money(q.fee)}</dd></div><div class="t"><dt>You pay</dt><dd id="total">${money(q.total)}</dd></div><div class="h"><dt>${icon('shield')} Deposit hold</dt><dd>${money(q.hold)}, returned</dd></div></dl>` : ''}
-    <button class="btn big" data-act="request" data-id="${it.id}" ${q ? '' : 'disabled'}>${q ? 'Request to rent' : 'Choose dates'}</button><p class="hint">You’re only charged if ${esc(PEOPLE[it.owner].short)} approves. No real payment in this demo.</p>`}`;
+    <button class="btn big" data-act="request" data-id="${it.id}" ${q ? '' : 'disabled'}>${q ? 'Request to rent' : 'Choose dates'}</button><p class="hint">You’re only charged if ${esc(PEOPLE[it.owner].short)} approves. No real payment is taken here.</p>`}`;
   if (q) roll($('#total'), buyBox.last, q.total);
   buyBox.last = q ? q.total : null;
 }
@@ -369,40 +371,40 @@ const bubbles = id => thread(id).map(m => `<p class="${m.by === (S.role === 'len
 function send(id, text) {
   text = text.trim(); if (!text) return;
   const lend = S.role === 'lender', me = lend ? S.lender : 'waverly', other = lend ? 'waverly' : item(id).owner;
-  thread(id).push({ by: me, t: text }); save(); $('#log').innerHTML = bubbles(id);
-  setTimeout(() => { if ($('#say')?.dataset.id === id) { $('#log').insertAdjacentHTML('beforeend', '<p class="typing" aria-label="Typing"><i></i><i></i><i></i></p>'); $('#log').scrollTop = 1e6; } }, 300);
+  thread(id).push({ by: me, t: text }); save(); $('#log').innerHTML = bubbles(id); $('#log').lastElementChild.classList.add('new');
+  setTimeout(() => { if ($('#say')?.dataset.id === id) { $('#log').insertAdjacentHTML('beforeend', '<p class="typing new" aria-label="Typing"><i></i><i></i><i></i></p>'); $('#log').scrollTop = 1e6; } }, 300);
   setTimeout(() => {
     const t = text.toLowerCase(), it = item(id);
     const mine = S.rentals.find(r => r.item === id && LIVE(r) && r.stage < 4);
-    const a = lend ? 'Great, thank you!' : mine && /free|avail|weekend/.test(t) ? (mine.stage ? `You’re all set for ${range(mine.dates)}.` : `I have your request for ${range(mine.dates)}. I’ll answer it soon.`) : /free|avail|weekend/.test(t) ? (isFree(it, weekend()) ? 'Yes, it’s free this weekend. Send a request and I’ll approve it.' : 'It’s taken this weekend, but the calendar shows what’s open.') : /fit|size/.test(t) ? `It’s listed as ${it.size}. We can check the fit at pickup.` : /meet|pm|am|pick/.test(t) ? `That works. I’ll be at ${SPOTS[mine ? mine.spot : it.spot]}.` : 'Sounds good. Let me know if anything else comes up.';
+    const a = lend ? 'Great, thank you!' : mine && /free|avail|weekend/.test(t) ? (mine.stage ? `You’re all set for ${range(mine.dates)}.` : `I have your request for ${range(mine.dates)}. I’ll answer it soon.`) : /free|avail|weekend/.test(t) ? (isFree(it, weekend()) ? 'Yes, it’s free this weekend. Send a request and I’ll approve it.' : 'It’s taken this weekend, but the calendar shows what’s open.') : /fit|size/.test(t) ? `It’s listed as ${it.size}. We can check the fit at pickup.` : /meet|pm|am|pick/.test(t) ? `That works. I’ll be at ${place(mine ? mine.spot : it.spot)}.` : 'Sounds good. Let me know if anything else comes up.';
     thread(id).push({ by: other, t: a }); save();
-    if ($('#say')?.dataset.id === id) { $('#log').innerHTML = bubbles(id); $('#log').scrollTop = 1e6; }
+    if ($('#say')?.dataset.id === id) { $('#log').innerHTML = bubbles(id); $('#log').lastElementChild.classList.add('new'); $('#log').scrollTop = 1e6; }
   }, 1300);
   $('#log').scrollTop = 1e6;
 }
 // Home page: try each damage level and see where the deposit goes
 function proof() {
   const el = $('#proof'); if (!el) return;
-  const it = item('snowboard'), hold = deposit(it), B = RULES.bands[demoLevel], lo = cents(hold * B.min / 100), hi = cents(hold * B.max / 100), x = $('#cmp')?.style.getPropertyValue('--x') || '50%';
-  el.innerHTML = `<div class="compare" id="cmp" style="--x:${x}">${art('snowboard', 'snow')}<div class="after">${art('snowboard', 'snow', { damage: demoLevel })}</div><i></i><b>Pickup</b><b>Return</b><label class="vh" for="cut">Compare pickup and return photos</label><input id="cut" type="range" min="0" max="100" value="${parseFloat(x)}"></div>
-    <div class="verdict"><h3 id="pl">How did it come back?</h3><div class="seg" role="group" aria-labelledby="pl">${[0, 1, 2, 3].map(l => `<button data-act="level" data-l="${l}" aria-pressed="${l === demoLevel}">${['No damage', 'Minor', 'Moderate', 'Severe'][l]}</button>`).join('')}</div>
+  const it = item('snowboard'), hold = deposit(it), B = RULES.bands[wear], lo = cents(hold * B.min / 100), hi = cents(hold * B.max / 100), x = $('#cmp')?.style.getPropertyValue('--x') || '34%';
+  el.innerHTML = `<div class="compare" id="cmp" style="--x:${x}">${art('snowboard', 'snow')}<div class="after">${art('snowboard', 'snow', { damage: wear })}</div><i></i><b>Pickup</b><b>Return</b><label class="vh" for="cut">Compare pickup and return photos</label><input id="cut" type="range" min="0" max="100" value="${parseFloat(x)}"></div>
+    <div class="verdict"><h3 id="pl">How did it come back?</h3><div class="seg" role="group" aria-labelledby="pl">${[0, 1, 2, 3].map(l => `<button data-act="level" data-l="${l}" aria-pressed="${l === wear}">${['No damage', 'Minor', 'Moderate', 'Severe'][l]}</button>`).join('')}</div>
     <div class="split" aria-hidden="true"><i style="width:${B.max}%"></i></div>
-    <p class="big">${!demoLevel ? `All ${money(hold)} goes back to the renter` : lo === hi ? `The lender can claim the full ${money(hold)}` : `The lender can claim ${money(lo)} to ${money(hi)}`}</p>
-    <p>${demoLevel ? `That’s ${B.min === B.max ? '100%' : `${B.min}% to ${B.max}%`} of a ${money(hold)} deposit. The renter can accept or ask for a review before anything is charged.` : `The deposit is a hold, not a charge. It’s released ${RULES.holdHours} hours after return, or sooner if the lender confirms.`}</p></div>`;
+    <p class="big">${!wear ? `All ${money(hold)} goes back to the renter` : lo === hi ? `The lender can claim the full ${money(hold)}` : `The lender can claim ${money(lo)} to ${money(hi)}`}</p>
+    <p>${wear ? `That’s ${B.min === B.max ? '100%' : `${B.min}% to ${B.max}%`} of a ${money(hold)} deposit. The renter can accept or ask for a review before anything is charged.` : `The deposit is a hold, not a charge. It’s released ${RULES.holdHours} hours after return, or sooner if the lender confirms.`}</p></div>`;
 }
 // How well the check did on gear it wasn't tuned on
 function accuracy() {
   const el = $('#acc'); if (!el) return;
-  const cut = T.strict, sev = Vision.CUTS[1], m = [0, 1, 2, 3].map(() => [0, 0, 0]);
-  AI_RESULTS.test.forEach(([, l, s]) => m[l][s >= sev ? 2 : s >= cut ? 1 : 0]++);
+  const cut = T.strict, m = [0, 1, 2, 3].map(() => [0, 0]);
+  AI_RESULTS.test.forEach(([, l, s]) => m[l][s >= cut ? 1 : 0]++);
   const sum = (a, b) => a + b, bad = m.slice(1).flat().reduce(sum), found = bad - m[1][0] - m[2][0] - m[3][0], clean = m[0].reduce(sum), alarms = clean - m[0][0];
   const missed = {}; AI_RESULTS.practice.forEach(([g, l, s]) => { if (l && s < Vision.CUTS[0]) missed[g] = 1; });
   const std = AI_RESULTS.test.filter(([, l, s]) => l && s >= Vision.CUTS[0]).length;
   $('#ah').textContent = `It caught ${std} of ${bad} damaged items in testing`;
   const cells = m.map((row, l) => `<tr><th scope="row">${RULES.bands[l].name}</th>${row.map((n, k) => `<td class="${!n ? 'zero' : agrees(k, l) ? 'hit' : 'miss'}">${n}</td>`).join('')}</tr>`).join('');
   if (!$('.mx')) el.innerHTML = `<div><p>${AI_RESULTS.test.length} photo pairs of 8 kinds of gear it wasn’t tuned on, with small changes in angle and light.</p><table class="mx"><thead><tr><td></td>${Vision.SAYS.map(t => `<th scope="col">${t}</th>`).join('')}</tr></thead><tbody></tbody></table><p class="hint">Rows show the real condition, columns show what the AI said. Green is right, red is wrong.</p></div>
-    <div class="tune"><h3>Tuning is a product choice</h3><p>A sensitive check bothers honest renters. A relaxed one leaves lenders with the bill. Drag to see the trade-off.</p><label for="strict">How much change counts as damage</label><input id="strict" type="range" min="0.1" max="3" step="0.05" value="${cut}"><dl><div><dt>Damage missed</dt><dd id="ms"></dd></div><div><dt>False alarms</dt><dd id="fa"></dd></div></dl>
-    <h3>Where it falls short</h3><p>It was tested on this site’s drawings, not real photos, so real results will differ. It missed damage on ${Object.keys(missed).map(g => ({ skis: 'skis', kayak: 'kayaks', bike: 'bikes', soccer: 'soccer balls', hockey: 'hockey sticks', snowboard: 'snowboards', basketball: 'basketballs', tabletennis: 'table tennis bats' }[g])).join(', ').replace(/, ([^,]*)$/, ' and $1')} while it was being tuned. It also couldn’t separate minor from moderate damage, so it no longer tries.</p></div>`;
+    <div class="tune"><h3>Tuning is a product choice</h3><p>A sensitive check bothers honest renters. A relaxed one leaves lenders with the bill. Drag to see the trade-off.</p><label for="strict">How much change counts as damage</label><input id="strict" type="range" min="0.1" max="8" step="0.05" value="${cut}"><dl><div><dt>Damage missed</dt><dd id="ms"></dd></div><div><dt>False alarms</dt><dd id="fa"></dd></div></dl>
+    <h3>Where it falls short</h3><p>It was tested on this site’s drawings, not real photos, so real results will differ. It missed damage on ${Object.keys(missed).map(g => ({ skis: 'skis', kayak: 'kayaks', bike: 'bikes', soccer: 'soccer balls', hockey: 'hockey sticks', snowboard: 'snowboards', basketball: 'basketballs', tabletennis: 'table tennis bats' }[g])).join(', ').replace(/, ([^,]*)$/, ' and $1')} while it was being tuned. It also couldn’t judge how bad damage was, often rating a moderate mark as severe, so it only says whether it found something.</p></div>`;
   $('.mx tbody').innerHTML = cells; $('#ms').textContent = `${bad - found} of ${bad}`; $('#fa').textContent = `${alarms} of ${clean}`;
 }
 function earn() {
@@ -429,12 +431,13 @@ const acts = {
   clear() { const { q, cat, max, free, saved, dates } = S; Object.assign(S, { q: '', cat: '', max: 40, free: false, saved: false, dates: null }); render(1); toast('Filters cleared', () => { Object.assign(S, { q, cat, max, free, saved, dates }); render(1); }); },
   unchip(d) { S[d.k] = { q: '', cat: '', dates: null, max: 40, free: false, saved: false }[d.k]; render(1); $('#fs').focus({ preventScroll: true }); },
   undo() { const f = toast.undo; $('#toast').className = ''; toast.undo = null; if (f) f(); },
-  theme() { Theme.toggle(); },
+  motion() { Still.toggle(); render(1); $('#foot [data-act=motion]')?.focus({ preventScroll: true }); toast(calm.matches ? 'Animations are off' : 'Animations are on'); },
+  theme(d, el) { Motion.theme(() => { Theme.toggle(); Theme.sync(); }, el); },
   open(d) { go('item-' + d.id); },
   cellday(d) { openItem(d.id, [+d.n, +d.n]); },
-  view(d, el) { const it = item(d.id); $('#stage').innerHTML = art(it.gear, it.surface, { box: BOX[d.i] }); document.querySelectorAll('.thumbs button').forEach(b => b.setAttribute('aria-pressed', b === el)); },
+  view(d, el) { const it = item(d.id); const s = $('#stage'); s.classList.add('zoom'); s.innerHTML = art(it.gear, it.surface, { box: BOX[d.i] }); document.querySelectorAll('.thumbs button').forEach(b => b.setAttribute('aria-pressed', b === el)); },
   fast(d) { pick = S.dates = [+d.a, +d.b]; month = monthOf(pick[0]); buyBox(route()[1]); $(`.fast [data-a="${d.a}"][data-b="${d.b}"]`)?.focus(); },
-  level(d) { demoLevel = +d.l; proof(); $(`[data-act=level][data-l="${d.l}"]`)?.focus({ preventScroll: true }); },
+  level(d) { wear = +d.l; proof(); Motion.glide(); $(`[data-act=level][data-l="${d.l}"]`)?.focus({ preventScroll: true }); },
   role(d) {
     S.role = d.r; const [p, id] = route(), it = p === 'rental' ? rental(id) && item(rental(id).item) : p === 'messages' && id ? item(id) : null;
     if (d.r === 'lender' && it) S.lender = it.owner;
@@ -455,7 +458,7 @@ const acts = {
   decline(d) { rental(d.id).stage = 'declined'; S.role = 'renter'; render(); },
   expire(d) { rental(d.id).stage = 'expired'; render(); },
   cancel(d) { rental(d.id).stage = 'cancelled'; render(); toast('Request cancelled', () => { const r = rental(d.id); if (r && isFree(item(r.item), r.dates)) { r.stage = 0; render(); } else toast('Those dates have been taken since'); }); },
-  snap(d) { rental(d.id).photos[d.i] = 1; render(1); $(`[data-act=snap][data-i="${d.i}"]`)?.focus(); },
+  snap(d) { rental(d.id).photos[d.i] = 1; render(1); const b = $(`[data-act=snap][data-i="${d.i}"]`); b?.classList.add('fresh'); b?.focus(); },
   pickup(d) { rental(d.id).stage = 2; render(); toast('Pickup logged'); },
   return(d) { Object.assign(rental(d.id), { stage: 3, level: +d.l }); S.role = 'lender'; S.lender = item(rental(d.id).item).owner; render(); toast(`Returned. Now viewing as ${PEOPLE[S.lender].name}`); },
   claim(d) { const r = rental(d.id); r.call = callOf(r); r.cut = +($('#claim')?.value || 100); r.claimed = true; render(); },
@@ -476,10 +479,10 @@ const acts = {
   decide(d) { const r = rental(d.id); r.call = callOf(r); r.final = Math.min(r.call, r.level); r.reviewed = true; settle(r, RULES.bands[r.final].min); render(); },
   rate(d) { rental(d.id).stars[S.role] = +d.n; render(1); },
   quick(d, el) { send(d.id, el.textContent); },
-  suggest(d) { $('#lp').value = d.p; lister(); },
+  suggest(d) { $('#lp').value = d.p; lister(); Motion.glide(); },
   tour() { S.tour = !S.tour; tour(); },
   about() { go('about'); },
-  reset() { const was = S; S = { ...fresh(), role: 'renter' }; draft = null; edited = false; pick = null; save(); go('home'); render(); toast('Demo reset', () => { S = was; render(); }); },
+  reset() { const was = S; S = { ...fresh(), role: 'renter' }; draft = null; edited = false; pick = null; save(); go('home'); render(); toast('Back to the start', () => { S = was; render(); }); },
   step() {
     const n = tourStep(), r = latest();
     if (n < 2) { S.role = 'renter'; pick = null; return openItem('skis', isFree(item('skis'), weekend()) ? weekend() : null); }
@@ -549,22 +552,16 @@ function render(stay) {
   $('#main').innerHTML = (Object.hasOwn(pages, p) ? pages[p] : pages.lost)(id);
   if (p === 'item') buyBox(id);
   if (p === 'check') { tryView(); accuracy(); if (!T.before && T.src === 'sample') trySample(); }
-  results(); earn(); proof(); paint(); lister(); tour(); save(); Theme.sync();
-  const h = $('#main h1'); document.title = p === 'home' || !h ? 'GearLend demo' : h.textContent + ' | GearLend';
-  $('#main').classList.toggle('rise', stay !== 1 && !morph);
+  results(); earn(); proof(); paint(); lister(); tour(); save(); Theme.sync(); Motion.glide();
+  const h = $('#main h1'); document.title = p === 'home' || !h ? 'GearLend' : h.textContent + ' | GearLend';
+  $('#main').classList.toggle('rise', stay !== 1);
   if (stay !== 1) { scrollTo(0, 0); if (render.ran) $('#main').focus({ preventScroll: true }); }
   render.ran = true;
 }
 
 // Opening a card grows its picture into the item page, where supported
 let morph = null;
-addEventListener('hashchange', () => {
-  const pic = morph; morph = null;
-  if (!pic || !pic.isConnected || !document.startViewTransition || calm.matches || route()[0] !== 'item') return render();
-  pic.style.viewTransitionName = 'gear';
-  const t = document.startViewTransition(() => { morph = true; render(); morph = null; const s = $('#stage'); if (s) s.style.viewTransitionName = 'gear'; });
-  t.ready.catch(() => {}); t.finished.catch(() => {}).then(() => { const s = $('#stage'); if (s) s.style.viewTransitionName = ''; });
-});
+addEventListener('hashchange', () => { const pic = morph?.isConnected && route()[0] === 'item' ? morph : null; morph = null; Motion.page(render, pic); });
 
 // ---------- pointer and keyboard touches ----------
 document.addEventListener('click', e => { const a = e.target.closest('.card a[href^="#item-"], .card [data-act=cellday]'); morph = a ? a.closest('.card').querySelector('a') : null; }, true);

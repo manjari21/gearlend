@@ -8,7 +8,7 @@ const MAKER = {
   portfolio: ''   // e.g. 'https://your-site.com'
 };
 
-// Product rules, taken from the GearLend PRD
+// Product rules
 const RULES = {
   serviceFee: 0.10,       // paid by the renter
   approvalHours: 3,       // unanswered requests expire
@@ -23,7 +23,7 @@ const RULES = {
 };
 
 // Dates are day offsets from today. WK is the coming Friday, so the
-// demo always has a believable weekend, whenever someone opens it.
+// site always has a believable weekend, whenever someone opens it.
 const TODAY = (() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12); })();
 const day = n => new Date(TODAY.getFullYear(), TODAY.getMonth(), TODAY.getDate() + n, 12);
 const WK = ((5 - TODAY.getDay() + 7) % 7) || 7;
@@ -33,7 +33,7 @@ const SURFACES = [
   { id: 'field', name: 'Field and green' }, { id: 'water', name: 'Water' }, { id: 'trail', name: 'Trail and crag' }
 ];
 
-const SPOTS = ['Marino Center lobby', 'Curry Student Center', 'Snell Library entrance', 'Cabot Center'];
+const SPOTS = ['Rec center lobby', 'Student center', 'Main library entrance', 'Athletic center'];
 
 const PEOPLE = {
   waverly: { name: 'Waverly Lin', short: 'Waverly', role: 'Graduate student', rating: 4.9, rentals: 6, color: '#23309b' },
@@ -64,7 +64,7 @@ const LISTINGS = [
   { id: 'yoga', gear: 'yoga', surface: 'court', title: 'Thick yoga mat with strap', size: '6 mm', cond: 'Like new', price: 3, value: 60, owner: 'emily', spot: 2, busy: [], about: 'Cleaned after every rental. The carry strap doubles as a stretching strap.', review: ['Waverly Lin', 5, 'Spotless.'] }
 ];
 
-// Class survey, Spring 2025 (counts, from the PRD appendix)
+// Early survey, spring 2025 (number of mentions)
 const SURVEY = {
   renters: [['Quality', 7], ['Cost', 3], ['Availability', 3], ['Fit', 2]],
   lenders: [['Trust', 4], ['Damage', 3], ['Late returns', 2]]

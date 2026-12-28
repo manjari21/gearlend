@@ -23,7 +23,7 @@ The guided demo at the bottom of the page walks through one full rental in five 
 2. Pick dates and send a request.
 3. Switch to the lender's side and approve it.
 4. Log three condition photos at pickup.
-5. Return the gear, compare photos and settle the deposit.
+5. Return the gear, run the AI photo check and settle the deposit.
 
 You can also list your own gear, message a lender, filter by surface, or switch between light and dark mode. Select **Reset demo** in the footer to start over.
 
@@ -32,19 +32,30 @@ You can also list your own gear, message a lender, filter by surface, or switch 
 | Decision | Why |
 |---|---|
 | Every card shows the next seven days | Renters shouldn't have to message an owner to learn whether something is free |
-| The deposit is 20% of the gear's value, held but not charged | A deposit tied to the rental fee is too small to cover a repair |
+| The deposit is about 20% of the gear's value, held but not charged | A deposit tied to the rental fee is too small to cover a repair |
 | Unanswered requests expire after 3 hours | Renters aren't left waiting |
-| The photo check suggests, a person decides | The lender confirms any claim and the renter can ask for a review |
+| The AI points out changes, a person decides | The lender sets any claim and the renter can ask for a review |
+| The AI doesn't name minor or moderate damage | Testing showed it can't tell them apart reliably, and guessing would overcharge renters |
 
 ![Browse page in dark mode](docs/browse-dark.png)
 
+## AI photo check
+
+A small open vision model ([DINOv2-small](https://huggingface.co/facebook/dinov2-small)) runs in the visitor's browser and marks what changed between the pickup and return photos. Photos are never uploaded, and no account or key is needed. The first check downloads about 24 MB.
+
+![AI check marking a damaged snowboard](docs/ai-check.png)
+
+On 64 test pairs of gear it wasn't tuned on, it gave the right answer 57 times, caught 47 of 48 damaged items and raised 3 false alarms on 16 undamaged ones. The test used this site's drawings, not real photos, so real results will differ. [Method, limits and full results](eval/README.md)
+
 ## What's simulated
 
-Everything runs in the browser. There is no sign-in, payment, server or real image analysis. At return, you choose the damage level and the demo shows what the check would report.
+There is no sign-in, payment or server, and messages are scripted. You choose how the gear comes back, and the AI reads the site's drawings as if they were photos. The AI check itself is real.
 
 ## Run locally
 
 Open `index.html` in any modern browser. There's nothing to install or build.
+
+The AI check needs a local server, for example `python -m http.server`, then open `http://localhost:8000`.
 
 ## Project structure
 
@@ -55,6 +66,9 @@ js/theme.js       Light and dark mode
 js/art.js         Original gear illustrations (SVG)
 js/data.js        Sample listings, people and product rules
 js/app.js         Pages, rental flow and interactions
+js/vision.js      AI photo check (the model runs in js/vision-worker.js)
+js/photos.js      Turns illustrations into test photos
+eval/             How the AI check was tested
 assets/           Logo files
 docs/             Screenshots
 ```

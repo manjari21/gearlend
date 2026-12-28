@@ -1,0 +1,17 @@
+<!DOCTYPE html><meta charset="utf-8"><title>GearLend AI check evaluation</title><pre id="o">Open with ?gear=skis,tent&seeds=1,2 or call run() from the console.</pre>
+<script src="../js/art.js"></script><script src="../js/data.js"></script><script src="../js/photos.js"></script><script src="../js/ai-results.js"></script><script src="../js/vision.js"></script>
+<script>
+// Scores each piece of gear at every damage level, using the same detector as
+// the site. Keeps the raw difference maps so thresholds can be studied later.
+Vision.base = '../'; window.rows = [];
+async function run(gears = LISTINGS.map(l => l.gear), seeds = [1, 2]) {
+  for (const gear of gears) for (const s of seeds) {
+    const l = LISTINGS.find(x => x.gear === gear), n = LISTINGS.indexOf(l), seed = 1000 * s + n * 10, a = await Vision.describe(await Photos.shoot(gear, l.surface, 0, seed + 9));
+    for (let level = 0; level < 4; level++) { const map = Vision.compare(a, await Vision.describe(await Photos.shoot(gear, l.surface, level, seed + level + 1))); rows.push({ gear, seed: s, level, map: [...map].map(d => +d.toFixed(3)) }); }
+    o.textContent = rows.length + ' pairs done';
+  }
+  return rows;
+}
+const q = new URLSearchParams(location.search);
+if (q.get('gear')) run(q.get('gear').split(','), q.get('seeds')?.split(',').map(Number)).then(r => { o.textContent = 'Done: ' + r.length + ' pairs'; if (q.get('save')) fetch(q.get('save'), { method: 'POST', body: JSON.stringify(r) }); }, e => { o.textContent = 'Failed: ' + e.message; if (q.get('save')) fetch(q.get('save'), { method: 'POST', body: JSON.stringify({ error: e.message }) }); });
+</script>

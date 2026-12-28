@@ -1,0 +1,516 @@
+{
+// ---------- helpers ----------
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const money = n => '$' + (Number.isInteger(n) ? n : n.toFixed(2));
+const cents = n => Math.round(n * 100) / 100;
+const fmt = (n, o = { weekday: 'short', month: 'short', day: 'numeric' }) => day(n).toLocaleDateString('en-US', o);
+const range = ([a, b]) => a === b ? fmt(a) : `${fmt(a)} to ${fmt(b)}`;
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const surfaceName = id => SURFACES.find(s => s.id === id).name;
+
+const PATHS = {
+  sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2v2.500M12 19.500V22M2 12h2.500M19.500 12H22M5 5l1.700 1.700M17.300 17.300L19 19M5 19l1.700-1.700M17.300 6.700L19 5', moon: 'M20 14.500A8.500 8.500 0 0 1 9.500 4 8.500 8.500 0 1 0 20 14.500Z', x: 'M7 7l10 10M17 7L7 17',
+  search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM16 16l5 5', home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4Z', bag: 'M5 8h14l1 13H4ZM9 8V6a3 3 0 0 1 6 0v2',
+  chat: 'M4 5h16v11H11l-5 4v-4H4Z', plus: 'M12 5v14M5 12h14', heart: 'M12 20C5 15 3 12 3 9a4.5 4.5 0 0 1 9-1.500A4.500 4.500 0 0 1 21 9c0 3-2 6-9 11Z',
+  shield: 'M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6ZM8.500 12l2.500 2.500 4.500-5', camera: 'M4 8h4l2-3h4l2 3h4v11H4ZM12 10a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7Z',
+  check: 'M5 12l5 5 9-10', pin: 'M12 21s7-6 7-11a7 7 0 0 0-14 0c0 5 7 11 7 11ZM12 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z', back: 'M14 5l-7 7 7 7', next: 'M10 5l7 7-7 7', clock: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16ZM12 8v4l3 2'
+};
+const icon = n => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${PATHS[n]}"/></svg>`;
+const star = v => `<span class="star"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1l2.800 5.800 6.200.900-4.500 4.400 1.100 6.300L10 15.400 4.400 18.400l1.100-6.300L1 7.700l6.200-.900Z"/></svg>${v.toFixed(1)}</span>`;
+const face = id => `<span class="face" style="background:${PEOPLE[id].color}" aria-hidden="true">${PEOPLE[id].name.replace('Dr. ', '').split(' ').map(x => x[0]).slice(0, 2).join('')}</span>`;
+
+// ---------- state ----------
+const KEY = 'gearlend-demo-1', STAMP = TODAY.toDateString();
+const fresh = () => ({
+  stamp: STAMP, role: 'renter', lender: 'jason', dates: null, q: '', cat: '', max: 40, sort: 'best', free: false,
+  watch: ['golf'], seen: false, tour: true, added: [], threads: {},
+  rentals: [{ id: 'r1', item: 'bike', dates: [-9, -7], spot: 2, stage: 4, photos: [1, 1, 1], level: 0, cut: 0, stars: { renter: 5, lender: 5 } }]
+});
+let S = fresh();
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} };
+function load(hot) {
+  try { const s = hot || JSON.parse(localStorage.getItem(KEY)); if (s && s.stamp === STAMP) S = { ...fresh(), ...s }; } catch {}
+}
+
+const all = () => [...S.added, ...LISTINGS];
+const item = id => all().find(x => x.id === id);
+const rental = id => S.rentals.find(x => x.id === id);
+const latest = () => S.rentals.find(r => r.id !== 'r1');
+const LIVE = r => ['declined', 'expired', 'cancelled'].indexOf(r.stage) < 0;
+const busyDays = it => [...it.busy, ...S.rentals.filter(r => r.item === it.id && LIVE(r) && r.stage < 4).map(r => r.dates)];
+const isBusy = (it, n) => busyDays(it).some(([a, b]) => n >= a && n <= b) || (it.off || []).includes(day(n).getDay());
+const isFree = (it, [a, b]) => { for (let n = a; n <= b; n++) if (isBusy(it, n)) return false; return true; };
+const weekend = () => [WK, WK + 2];
+const deposit = it => Math.max(10, Math.round(it.value * RULES.depositRate / 5) * 5);
+function quote(it, [a, b]) {
+  const days = b - a + 1, rent = days * it.price, fee = cents(rent * RULES.serviceFee);
+  return { days, rent, fee, total: cents(rent + fee), hold: deposit(it) };
+}
+function toast(t, undo) {
+  const el = $('#toast'); el.textContent = t; toast.undo = undo;
+  if (undo) el.insertAdjacentHTML('beforeend', '<button data-act="undo">Undo</button>');
+  el.className = 'on'; clearTimeout(toast.t); toast.t = setTimeout(() => el.className = '', undo ? 6000 : 3200);
+}
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+// Count a money value from one number to the next
+function roll(el, from, to) {
+  if (!el || calm.matches || from == null || from === to) return;
+  const t0 = performance.now(), step = t => { const k = Math.min(1, (t - t0) / 320); el.textContent = k < 1 ? '$' + (from + (to - from) * (1 - (1 - k) ** 3)).toFixed(2) : money(to); if (k < 1 && el.isConnected) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+const left = r => { const s = Math.max(0, Math.round(((r.at || Date.now()) + RULES.approvalHours * 36e5 - Date.now()) / 1000)); return [s / 3600, s / 60 % 60, s % 60].map(x => String(Math.floor(x)).padStart(2, '0')).join(':'); };
+const monthOf = n => Math.max(0, (day(n).getFullYear() - TODAY.getFullYear()) * 12 + day(n).getMonth() - TODAY.getMonth());
+
+// ---------- search ----------
+const matches = (x, q) => q.split(/\s+/).every(t => `${x.title} ${x.gear} ${surfaceName(x.surface)} ${x.about}`.toLowerCase().includes(t.replace(/s$/, '')));
+const combo = (id, ph, val = '') => `<div class="combo"><input id="${id}" type="search" role="combobox" aria-expanded="false" aria-controls="${id}-list" aria-autocomplete="list" placeholder="${ph}" value="${esc(val)}" autocomplete="off"><ul id="${id}-list" class="sug" role="listbox" aria-label="Suggestions" hidden></ul></div>`;
+function suggestions(input) {
+  const q = input.value.trim().toLowerCase(), ul = input.nextElementSibling;
+  const places = q ? SURFACES.filter(s => s.name.toLowerCase().includes(q)) : [];
+  const found = (q ? all().filter(x => matches(x, q)).sort((a, b) => b.title.toLowerCase().includes(q) - a.title.toLowerCase().includes(q)) : LISTINGS.filter(x => isFree(x, weekend()))).slice(0, q ? 5 : 4);
+  ul.innerHTML = (q ? '' : '<li class="sughead" role="presentation">Free this weekend</li>') + places.map(s => `<li role="option" aria-selected="false" data-act="cat" data-c="${s.id}"><span class="pic"><svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${SURFACE[s.id]}</svg></span><span>All ${s.name.toLowerCase()} gear</span></li>`).join('')
+    + found.map(x => `<li role="option" aria-selected="false" data-act="open" data-id="${x.id}"><span class="pic">${art(x.gear, x.surface)}</span><span>${esc(x.title)}</span><b>${money(x.price)}</b></li>`).join('')
+    + (q && !found.length && !places.length ? '<li class="sughead" role="presentation">No gear matches that yet</li>' : '');
+  [...ul.querySelectorAll('[role=option]')].forEach((li, i) => li.id = `${input.id}-o${i}`);
+  ul.hidden = false; input.setAttribute('aria-expanded', 'true'); input.removeAttribute('aria-activedescendant');
+}
+function shut(input) { if (!input?.nextElementSibling) return; input.nextElementSibling.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); }
+const go = h => { if (location.hash === '#' + h) render(); else location.hash = h; };
+
+// ---------- shared pieces ----------
+const inPick = n => S.dates && n >= S.dates[0] && n <= S.dates[1] ? ' pick' : '';
+const strip = it => `<div class="strip" role="img" aria-label="${Array.from({ length: 7 }, (_, n) => fmt(n, { weekday: 'long' }) + (isBusy(it, n) ? ' booked' : ' free')).join(', ')}">${Array.from({ length: 7 }, (_, n) =>
+  `<i ${isBusy(it, n) ? `class="no${inPick(n)}" title="${fmt(n)}: booked"` : `class="yes${inPick(n)}" title="${fmt(n)}: free. Click to book" data-act="cellday" data-id="${it.id}" data-n="${n}"`}>${fmt(n, { weekday: 'narrow' })}</i>`).join('')}</div>`;
+
+function card(it) {
+  const p = PEOPLE[it.owner], q = S.dates && quote(it, S.dates), ok = !S.dates || isFree(it, S.dates), on = S.watch.includes(it.id);
+  return `<article class="card${ok ? '' : ' taken'}">
+    <a href="#item-${it.id}" aria-label="${esc(it.title)}">${art(it.gear, it.surface)}</a>
+    <button class="heart${on ? ' on' : ''}" data-act="watch" data-id="${it.id}" aria-pressed="${on}" aria-label="Save ${esc(it.title)}">${icon('heart')}</button>
+    <h3><a href="#item-${it.id}">${esc(it.title)}</a></h3>
+    <p class="sub">${esc(it.size)}, from ${esc(p.short)} ${star(p.rating)}</p>
+    <p class="price"><b>${money(it.price)}</b> a day${q ? `<span>${ok ? money(q.total) + ' for your dates' : 'Booked on your dates'}</span>` : ''}</p>
+    ${strip(it)}</article>`;
+}
+
+const dateOptions = () => {
+  const o = [['', 'Any dates'], ['0-1', 'Today and tomorrow'], [weekend().join('-'), `This weekend, ${fmt(WK, { month: 'short', day: 'numeric' })} to ${fmt(WK + 2, { month: 'short', day: 'numeric' })}`], [`${WK + 7}-${WK + 9}`, 'Next weekend']];
+  const cur = S.dates ? S.dates.join('-') : '';
+  if (!o.some(x => x[0] === cur)) o.push([cur, range(S.dates)]);
+  return o.map(([v, t]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${t}</option>`).join('');
+};
+
+function calendar(it, month) {
+  const first = new Date(TODAY.getFullYear(), TODAY.getMonth() + month, 1, 12), len = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+  const at = Math.round((first - TODAY) / 864e5);
+  let c = '<span></span>'.repeat(first.getDay());
+  for (let i = 0; i < len; i++) {
+    const n = at + i, dead = n < 0 || isBusy(it, n), [a, b] = pick || [];
+    c += `<button data-act="day" data-n="${n}" ${dead ? 'disabled' : ''} aria-label="${fmt(n, { weekday: 'long', month: 'long', day: 'numeric' })}${dead ? ', unavailable' : ''}" aria-pressed="${pick && n >= a && n <= b ? 'true' : 'false'}" class="${pick && n >= a && n <= b ? 'in' : ''}${n === a ? ' a' : ''}${n === b ? ' b' : ''}${n >= 0 && dead ? ' busy' : ''}">${i + 1}</button>`;
+  }
+  return `<div class="cal"><div class="calhead"><button data-act="month" data-d="-1" ${month ? '' : 'disabled'} aria-label="Previous month">${icon('back')}</button><b>${first.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</b><button data-act="month" data-d="1" ${month > 4 ? 'disabled' : ''} aria-label="Next month">${icon('next')}</button></div>
+    <div class="days">${'SMTWTFS'.split('').map(x => `<i>${x}</i>`).join('')}${c}</div></div>`;
+}
+
+// ---------- header, tabs, footer ----------
+function chrome() {
+  const lend = S.role === 'lender', me = lend ? S.lender : 'waverly', here = location.hash.slice(1).split('-')[0] || 'home';
+  const todo = S.rentals.filter(r => lend ? item(r.item).owner === S.lender && (r.stage === 0 || r.stage === 3 && !r.claimed) : r.stage === 1 || r.stage === 3 && r.claimed).length;
+  const badge = todo ? `<em>${todo}</em>` : '';
+  $('#top').innerHTML = `<div class="bar">
+      <a class="logo" href="#home" aria-label="GearLend home"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15"/><path class="ring" d="M41 20.500A18 18 0 1 0 47.900 37H34"/><path class="tip" d="M35 28.500L23 37 35 45.500Z"/><circle cx="50.500" cy="16.500" r="6.500"/></svg>GearLend</a>
+      <form id="find" role="search"><label class="vh" for="q">Search gear</label>${combo('q', 'Search skis, tents, rackets', S.q)}<kbd aria-hidden="true">/</kbd><button aria-label="Search">${icon('search')}</button></form>
+      <nav class="links" aria-label="Account"><a href="#rentals"${/rental/.test(here) ? ' aria-current="page"' : ''}>${lend ? 'Lending' : 'Rentals'}${badge}</a><a href="#messages"${here === 'messages' ? ' aria-current="page"' : ''}>Messages</a><a href="#list"${here === 'list' ? ' aria-current="page"' : ''}>List gear</a></nav>
+      <div class="side" role="group" aria-label="Choose whose side to see"><button data-act="role" data-r="renter" aria-pressed="${!lend}">Renter</button><button data-act="role" data-r="lender" aria-pressed="${lend}">Lender</button></div>
+      <button id="theme" role="switch" aria-label="Dark mode" data-act="theme"><i>${icon('sun')}${icon('moon')}</i></button>
+      <span class="me" title="Viewing as ${esc(PEOPLE[me].name)}">${face(me)}<span>${esc(PEOPLE[me].short)}</span></span></div>`;
+  $('#tabs').innerHTML = [['home', 'home', 'Browse'], ['rentals', 'bag', lend ? 'Lending' : 'Rentals', badge], ['messages', 'chat', 'Messages'], ['list', 'plus', 'List gear']].map(([h, i, t, b = '']) => `<a href="#${h}"${here === h ? ' aria-current="page"' : ''}>${icon(i)}${t}${b}</a>`).join('');
+  $('#foot').innerHTML = `<div><b>Rent, play, repeat.</b><p>GearLend is a student product concept. It isn’t affiliated with or endorsed by Northeastern University. All people, listings, reviews and payments here are made-up samples.</p></div>
+    <p>${MAKER.name ? `Designed by ${esc(MAKER.name)}<br>` : ''}${MAKER.linkedin ? `<a href="${esc(MAKER.linkedin)}">LinkedIn</a> ` : ''}${MAKER.portfolio ? `<a href="${esc(MAKER.portfolio)}">Portfolio</a> ` : ''}<a href="#about">About this demo</a> <button data-act="reset">Reset demo</button></p>`;
+}
+
+// ---------- guided demo ----------
+function tourStep() {
+  const r = latest();
+  if (!r || !LIVE(r)) return S.seen ? 1 : 0;
+  return r.stage === 0 ? 2 : r.stage === 1 ? 3 : r.stage < 4 ? 4 : 5;
+}
+function tour() {
+  const n = tourStep(), t = TOUR[n], el = $('#tour'), r = latest(), [p, id] = route();
+  const there = n === 1 ? p === 'item' : n > 1 && n < 5 && p === 'rental' && id === r.id;
+  document.body.classList.toggle('touring', S.tour);
+  if (!S.tour) { el.innerHTML = `<button class="reopen" data-act="tour">Guided demo</button>`; return; }
+  el.innerHTML = `<div class="dock${there ? ' at' : ''}"><div class="pips" aria-hidden="true">${TOUR.map((_, i) => `<i class="${i < n ? 'done' : i === n ? 'now' : ''}"></i>`).join('')}</div>
+    <div class="say"><b>${t ? `Step ${n + 1} of 5: ${t.do}` : 'That’s a full rental, start to finish.'}</b><p>${t ? t.why : 'Next, try listing gear as a lender, or read how the demo was put together.'}</p></div>
+    ${there ? '' : `<button class="go" data-act="${t ? 'step' : 'about'}">${t ? 'Take me there' : 'About this demo'}</button>`}<button class="x" data-act="tour" aria-label="Hide guided demo">Hide</button></div>`;
+}
+
+// ---------- pages ----------
+let edited = false, demoLevel = 2, pick = null, month = 0, spot = 0, shot = 'after', draft = null;
+const BOX = ['0 0 400 300', '120 40 180 135', '110 130 180 135'];
+const HERO = [['skis', 'skis', 'Skis'], ['basketball', 'basketball', 'Basketball'], ['tennis', 'tennis', 'Racket'], ['skates', 'skates', 'Skates']];
+
+const pages = {
+  home() {
+    const free = LISTINGS.filter(x => isFree(x, S.dates || weekend())).slice(0, 8);
+    return `<section class="hero">
+      <svg class="floor" viewBox="0 0 1200 560" preserveAspectRatio="xMaxYMid slice" aria-hidden="true"><path d="M0 0H1200V560H0Z" class="f1"/><path d="M760 0H1200V560H760Z" class="f2"/><circle cx="760" cy="280" r="150" fill="#23309b"/><g fill="none" stroke="#fff" stroke-width="8"><path d="M760 0V560"/><circle cx="760" cy="280" r="150"/><path d="M1200 120H1010V440H1200M1010 180A100 100 0 0 0 1010 380"/></g><path d="M0 540H1200" stroke="#f7a823" stroke-width="5" fill="none"/></svg>
+      <div class="heroin"><div class="pitch"><h1>Rent sports gear from people on campus</h1><p>Skis for a weekend, a racket for an evening. Everyone here has a verified campus ID.</p>
+        <form id="when"><label for="hq">What do you need?</label>${combo('hq', 'Try skis or tent')}<label for="hd">When?</label><select id="hd" data-field="dates">${dateOptions()}</select><button>See what’s free</button></form></div>
+        <div class="kit">${HERO.map(([id, g, n]) => `<a class="k-${g}" href="#item-${id}">${cutout(g)}<span>${n} <b>${money(item(id).price)}</b> a day</span></a>`).join('')}</div></div></section>
+    <nav class="surfaces" aria-label="Browse by surface">${SURFACES.map(s => `<button data-act="cat" data-c="${s.id}"><svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${SURFACE[s.id]}</svg><span>${s.name} <small>${all().filter(x => x.surface === s.id).length}</small></span></button>`).join('')}</nav>
+    <section class="wrap"><div class="head"><h2>${S.dates ? 'Free ' + range(S.dates) : 'Free this weekend'}</h2><a href="#browse">See all gear</a></div><div class="grid">${free.map(card).join('')}</div><p class="key"><i class="yes"></i> free <i class="no"></i> booked, for the next seven days</p></section>
+    <section class="earn"><div class="wrap two"><div><h2>What could your closet earn?</h2><p>Pick something you own and how often you’d lend it. You keep the full daily price. Renters pay the service fee.</p><a class="btn yel" href="#list">List your gear</a></div>
+      <div class="calc"><label for="eg">Your gear</label><select id="eg">${LISTINGS.slice().sort((a, b) => a.title.localeCompare(b.title)).map(x => `<option value="${x.id}"${x.id === 'snowboard' ? ' selected' : ''}>${esc(x.title)}</option>`).join('')}</select><label for="ed">Days lent each month: <b id="edn">6</b></label><input id="ed" type="range" min="1" max="20" value="6"><p class="sum" id="esum"></p></div></div></section>
+    <section class="wrap"><h2>Photos at pickup, photos at return</h2><p class="lead">Drag the slider to compare photos, then pick a damage level to see what happens to the deposit.</p><div class="proof" id="proof"></div></section>`;
+  },
+
+  browse() {
+    return `<section class="wrap browse"><h1 id="bh"></h1><details class="filters" ${innerWidth > 860 ? 'open' : ''}><summary>Filters</summary><div>
+        <label for="fd">Dates</label><select id="fd" data-field="dates">${dateOptions()}</select>
+        <fieldset><legend>Surface</legend>${[{ id: '', name: 'All gear' }, ...SURFACES].map(s => `<label class="opt"><input type="radio" name="cat" id="cat-${s.id || 'all'}" value="${s.id}"${S.cat === s.id ? ' checked' : ''}>${s.name}<small>${all().filter(x => !s.id || x.surface === s.id).length}</small></label>`).join('')}</fieldset>
+        <label for="fm">Up to <b id="fmn">${money(S.max)}</b> a day</label><input id="fm" type="range" min="3" max="40" value="${S.max}">
+        <label class="opt"><input type="checkbox" id="ff"${S.free ? ' checked' : ''}>Hide gear booked on my dates</label>
+        <label class="opt"><input type="checkbox" id="fw"${S.saved ? ' checked' : ''}>Saved only</label>
+        <button class="btn ghost" data-act="clear">Clear filters</button></div></details>
+      <div><div class="sortrow"><p id="count" aria-live="polite"></p><label for="fs">Sort by</label><select id="fs">${[['best', 'Best match'], ['low', 'Lowest price'], ['high', 'Highest price'], ['rate', 'Lender rating']].map(([v, t]) => `<option value="${v}"${S.sort === v ? ' selected' : ''}>${t}</option>`).join('')}</select></div><div class="chips" id="chips"></div><div class="grid" id="results"></div></div></section>`;
+  },
+
+  item(id) {
+    const it = item(id); if (!it) return pages.lost();
+    const p = PEOPLE[it.owner];
+    if (it.id === 'skis') S.seen = true;
+    const more = all().filter(x => x.surface === it.surface && x.id !== it.id).slice(0, 4);
+    return `<section class="wrap"><p class="crumb"><a href="#browse">All gear</a> / <button data-act="cat" data-c="${it.surface}">${surfaceName(it.surface)}</button></p>
+      <div class="detail"><div class="show"><div class="stage" id="stage">${art(it.gear, it.surface)}</div><div class="thumbs" role="group" aria-label="Views">${['Whole item', 'Close-up, top', 'Close-up, base'].map((t, i) => `<button data-act="view" data-id="${it.id}" data-i="${i}" aria-pressed="${!i}" aria-label="${t}">${art(it.gear, it.surface, { box: BOX[i] })}</button>`).join('')}</div></div>
+        <div class="buy" id="buy"></div>
+        <div class="facts"><h1>${esc(it.title)}</h1><p class="spec">${esc(it.size)}. Condition: ${esc(it.cond.toLowerCase())}. Worth about ${money(it.value)} new.</p><p>${esc(it.about)}</p>
+          <div class="owner">${face(it.owner)}<div><b>${esc(p.name)}</b><p>${esc(p.role)}. Campus ID verified.</p><p>${star(p.rating)} from ${p.rentals} rentals. Usually replies in ${p.reply}.</p></div><a class="btn ghost" href="#messages-${it.id}">Message</a></div>
+          ${it.review ? `<blockquote><p>“${esc(it.review[1] ? it.review[2] : '')}”</p><cite>${esc(it.review[0])}, ${it.review[1]} of 5</cite></blockquote>` : ''}</div></div></section>
+      ${more.length ? `<section class="wrap"><h2>More for ${surfaceName(it.surface).toLowerCase()}</h2><div class="grid">${more.map(card).join('')}</div></section>` : ''}`;
+  },
+
+  rentals() {
+    const lend = S.role === 'lender', mine = S.rentals.filter(r => lend ? item(r.item).owner === S.lender : true);
+    const row = r => { const it = item(r.item); return `<a class="row" href="#rental-${r.id}">${art(it.gear, it.surface)}<div><b>${esc(it.title)}</b><p>${range(r.dates)}</p><p>${lend ? 'Rented by Waverly' : 'From ' + esc(PEOPLE[it.owner].short)}</p></div><span class="tag t${r.stage}">${status(r)}</span></a>`; };
+    const open = mine.filter(r => LIVE(r) && r.stage < 4), past = mine.filter(r => !open.includes(r));
+    const earned = mine.filter(r => LIVE(r) && r.stage > 0).reduce((s, r) => s + quote(item(r.item), r.dates).rent, 0);
+    const owned = all().filter(x => x.owner === S.lender);
+    return `<section class="wrap narrow"><h1>${lend ? `${esc(PEOPLE[S.lender].short)}’s lending` : 'Your rentals'}</h1>
+      ${lend ? `<dl class="nums"><div><dt>Earned in this demo</dt><dd>${money(earned)}</dd></div><div><dt>Listings</dt><dd>${owned.length}</dd></div><div><dt>Requests waiting</dt><dd>${mine.filter(r => r.stage === 0).length}</dd></div></dl>` : ''}
+      <h2>In progress</h2>${open.length ? open.map(row).join('') : `<div class="empty"><p>${lend ? 'No requests yet. Switch to the renter side and send one to see it land here.' : 'Nothing booked. Find something for the weekend.'}</p><a class="btn" href="${lend ? '#list' : '#browse'}">${lend ? 'List gear' : 'Browse gear'}</a></div>`}
+      ${past.length ? `<h2>Past</h2>${past.map(row).join('')}` : ''}
+      ${lend ? `<h2>Your listings</h2><div class="grid">${owned.map(card).join('')}</div>` : ''}</section>`;
+  },
+
+  rental(id) {
+    const r = rental(id); if (!r) return pages.lost();
+    const it = item(r.item), q = quote(it, r.dates), p = PEOPLE[it.owner], cut = cents(q.hold * (r.cut || 0) / 100);
+    const live = LIVE(r), steps = ['Requested', 'Approved', 'Picked up', 'Returned', 'Deposit settled'];
+    const hold = !live || r.stage === 0 ? 'Not held yet' : r.stage < 4 ? 'On hold, not charged' : cut ? `${money(cut)} to ${p.short}, ${money(cents(q.hold - cut))} released` : 'Released in full';
+    return `<section class="wrap"><p class="crumb"><a href="#rentals">${S.role === 'lender' ? 'Lending' : 'Your rentals'}</a></p><h1>${esc(it.title)}</h1>
+      ${live ? `<ol class="steps">${steps.map((s, i) => `<li class="${i < r.stage || r.stage === 4 ? 'done' : i === r.stage ? 'now' : ''}"${i === r.stage ? ' aria-current="step"' : ''}>${s}</li>`).join('')}</ol>` : ''}
+      <div class="job"><div class="act" id="act">${action(r, it, q, p)}</div>
+      <aside class="bill"><a href="#item-${it.id}">${art(it.gear, it.surface)}</a><p><b>${range(r.dates)}</b><br>${icon('pin')} ${SPOTS[r.spot]}</p>
+        <dl><div><dt>${plural(q.days, 'day')} at ${money(it.price)}</dt><dd>${money(q.rent)}</dd></div><div><dt>Service fee</dt><dd>${money(q.fee)}</dd></div><div class="t"><dt>${!live || r.stage === 0 ? 'Due on approval' : 'Paid'}</dt><dd>${live ? money(q.total) : '$0'}</dd></div><div class="h"><dt>Deposit ${money(q.hold)}</dt><dd>${hold}</dd></div></dl>
+        <a class="btn ghost" href="#messages-${it.id}">Message ${S.role === 'lender' ? 'Waverly' : esc(p.short)}</a></aside></div></section>`;
+  },
+
+  messages(id) {
+    const ids = [...new Set([...(id && item(id) ? [id] : []), ...S.rentals.map(r => r.item), ...Object.keys(S.threads)])].filter(x => item(x) && (S.role === 'renter' || item(x).owner === S.lender));
+    const cur = ids.includes(id) ? id : ids[0];
+    if (!cur) return `<section class="wrap narrow"><h1>Messages</h1><div class="empty"><p>No conversations yet. Messages about your listings will show up here.</p></div></section>`;
+    const it = item(cur), other = S.role === 'lender' ? 'waverly' : it.owner;
+    return `<section class="wrap"><h1>Messages</h1><div class="chat${id ? ' open' : ''}"><nav aria-label="Conversations">${ids.map(x => `<a href="#messages-${x}"${x === cur ? ' aria-current="page"' : ''}>${face(S.role === 'lender' ? 'waverly' : item(x).owner)}<span><b>${esc(PEOPLE[S.role === 'lender' ? 'waverly' : item(x).owner].name)}</b>${esc(item(x).title)}</span></a>`).join('')}</nav>
+      <div class="talk"><p class="about"><a href="#item-${cur}">${esc(it.title)}</a> with ${esc(PEOPLE[other].name)}</p><div id="log" aria-live="polite">${bubbles(cur)}</div>
+      <div class="quick">${(S.role === 'lender' ? ['Yes, that works', 'See you at pickup'] : ['Is it still free this weekend?', 'Can we meet at 5 pm?', 'Will it fit me?']).map(t => `<button data-act="quick" data-id="${cur}">${t}</button>`).join('')}</div>
+      <form id="say" data-id="${cur}"><label class="vh" for="msg">Message</label><input id="msg" placeholder="Write a message" autocomplete="off" maxlength="300"><button class="btn">Send</button></form></div></div></section>`;
+  },
+
+  list() {
+    draft = draft || { gear: 'snowboard', title: 'Snowboard, great for beginners', size: '150 cm', cond: 'Good', value: 300, price: 13, spot: 0, off: [] };
+    const kinds = { skis: 'Skis', snowboard: 'Snowboard', skates: 'Ice skates', hockey: 'Hockey stick', golf: 'Golf clubs', kayak: 'Kayak', sup: 'Paddleboard', tennis: 'Tennis racket', badminton: 'Badminton racket', basketball: 'Basketball', soccer: 'Soccer ball', tabletennis: 'Table tennis', climb: 'Climbing kit', tent: 'Tent', bike: 'Bike', yoga: 'Yoga mat' };
+    const opt = (list, cur) => list.map(([v, t]) => `<option value="${v}"${String(v) === String(cur) ? ' selected' : ''}>${t}</option>`).join('');
+    return `<section class="wrap"><h1>List your gear</h1><p class="lead">You’re listing as ${esc(PEOPLE[S.lender].name)}. It takes about a minute.</p><form class="lister" id="lister"><div class="fields">
+      <fieldset><legend>What is it?</legend><div class="gears">${Object.entries(kinds).map(([k, t]) => `<label><input type="radio" id="g-${k}" name="gear" value="${k}"${k === draft.gear ? ' checked' : ''}>${cutout(k)}<span>${t}</span></label>`).join('')}</div></fieldset>
+      <label for="lt">Title</label><input id="lt" name="title" required maxlength="60" value="${esc(draft.title)}">
+      <div class="pair"><div><label for="ls">Size</label><input id="ls" name="size" maxlength="30" value="${esc(draft.size)}"></div><div><label for="lc">Condition</label><select id="lc" name="cond">${opt(['Like new', 'Very good', 'Good', 'Well used'].map(x => [x, x]), draft.cond)}</select></div></div>
+      <label for="lv">What would it cost to replace? ($)</label><input id="lv" name="value" type="number" min="20" max="3000" required value="${draft.value}">
+      <label for="lp">Price a day: <b id="lpn"></b></label><input id="lp" name="price" type="range" min="2" max="60" value="${draft.price}"><p class="hint" id="lh"></p>
+      <label for="lo">Pickup spot</label><select id="lo" name="spot">${opt(SPOTS.map((s, i) => [i, s]), draft.spot)}</select>
+      <fieldset><legend>Days you can’t hand it over</legend><div class="dow">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d, i) => `<label><input type="checkbox" id="off-${i}" name="off" value="${i}"${draft.off.includes(i) ? ' checked' : ''}><span>${d}</span></label>`).join('')}</div></fieldset>
+      <button class="btn big">Publish listing</button></div><div class="preview"><h2>How renters will see it</h2><div id="prev"></div></div></form></section>`;
+  },
+
+  about() {
+    const bars = rows => rows.map(([n, v]) => `<div class="hb"><span>${n}</span><i style="width:${v / 7 * 60}%"></i><b>${v}</b></div>`).join('');
+    return `<section class="wrap narrow about"><h1>About this demo</h1><p class="lead">GearLend began as a four-person product course project in Spring 2025. This site turns that product requirements document into something you can click through.</p>
+      <h2>Lenders worry about trust, renters about quality</h2><p>We ran a small class survey. The counts are too low to prove demand, but they pointed at what to design first: proof of condition.</p><div class="bars"><div><h3>Hardest part of renting</h3>${bars(SURVEY.renters)}</div><div><h3>Hardest part of lending</h3>${bars(SURVEY.lenders)}</div></div><p class="hint">Number of mentions. Source: GearLend PRD appendix, Spring 2025.</p>
+      <h2>What the demo changes from the original plan</h2><dl class="changes"><div><dt>The deposit follows the gear’s value</dt><dd>Early screens tied it to the rental fee. A deposit of a few dollars can’t cover a scratched pair of skis, so it’s now 20% of what the gear is worth.</dd></div><div><dt>Availability moved up</dt><dd>It was planned for a later release. Without it, renters have to message owners to learn what’s free, which is the problem with existing sites.</dd></div><div><dt>A person decides damage claims</dt><dd>The photo check only suggests a level. The lender confirms it and the renter can ask for a review.</dd></div></dl>
+      <h2>What would ship when</h2><dl class="changes"><div><dt>First release</dt><dd>Campus sign-in, listings, date booking, requests, messages, payment and deposit.</dd></div><div><dt>Next</dt><dd>Two-way ratings, plus syncing availability with lenders’ calendars.</dd></div><div><dt>Later</dt><dd>Automatic photo comparison and an in-app wallet.</dd></div></dl>
+      <h2>What’s simulated</h2><p>Everything runs in your browser. There’s no sign-in, no real payment and no real image analysis: at return, you choose the damage and the demo shows what the check would report. Your progress is saved on this device for the day.</p><p><a class="btn" href="#home">Try the demo</a></p></section>`;
+  },
+  lost: () => `<section class="wrap narrow"><h1>We couldn’t find that</h1><p>It may have been cleared when the demo reset.</p><a class="btn" href="#browse">Browse gear</a></section>`
+};
+
+const status = r => ({ 0: 'Waiting for approval', 1: 'Ready for pickup', 2: 'In use', 3: r.review ? 'In review' : 'Checking return', 4: 'Complete', declined: 'Declined', expired: 'Expired', cancelled: 'Cancelled' }[r.stage]);
+const flip = (r, side) => `<div class="demo"><p>${side === 'lender' ? `This part is ${esc(PEOPLE[item(r.item).owner].short)}’s to do.` : 'This part is Waverly’s to do.'}</p><button class="btn" data-act="flip" data-id="${r.id}" data-r="${side}">Switch to ${side === 'lender' ? esc(PEOPLE[item(r.item).owner].short) : 'Waverly'}</button></div>`;
+
+function action(r, it, q, p) {
+  const lend = S.role === 'lender', B = RULES.bands[r.level || 0];
+  if (r.stage === 0) return lend
+    ? `<h2>Waverly would like to rent this</h2><div class="owner">${face('waverly')}<div><b>Waverly Lin</b><p>Graduate student. Campus ID verified.</p><p>${star(4.9)} from 6 rentals, all returned on time.</p></div></div><p>You’ll earn <b>${money(q.rent)}</b> for ${plural(q.days, 'day')}. A <b>${money(q.hold)}</b> deposit is held in case of damage.</p><div class="btns"><button class="btn big" data-act="approve" data-id="${r.id}">Approve</button><button class="btn ghost" data-act="decline" data-id="${r.id}">Decline</button></div>`
+    : `<h2>Request sent to ${esc(p.short)}</h2><p>${icon('clock')} <b class="count" data-id="${r.id}">${left(r)}</b> left for ${esc(p.short)} to answer. If there’s no reply, the request expires and you pay nothing.</p>${flip(r, 'lender')}<div class="btns"><button class="btn ghost" data-act="expire" data-id="${r.id}">See what happens if it expires</button><button class="btn ghost" data-act="cancel" data-id="${r.id}">Cancel request</button></div>`;
+  if (!LIVE(r)) {
+    const alt = all().filter(x => x.id !== it.id && x.surface === it.surface && isFree(x, r.dates)), more = [...alt, ...all().filter(x => x.id !== it.id && !alt.includes(x) && isFree(x, r.dates))].slice(0, 3);
+    return `<h2>${{ declined: `${esc(p.short)} declined this one`, expired: 'This request expired', cancelled: 'You cancelled this request' }[r.stage]}</h2><p>Nothing was charged and no deposit was held.</p><h3>Also free ${range(r.dates)}</h3><div class="grid">${more.map(card).join('')}</div>`;
+  }
+  if (r.stage === 1) {
+    const n = r.photos.filter(Boolean).length;
+    return `<h2>Take three photos at pickup</h2><p>Meet at ${SPOTS[r.spot]} on ${fmt(r.dates[0])}. Log the condition together before the gear changes hands.</p><div class="shots">${['Whole item', 'Close-up, top', 'Close-up, base'].map((t, i) => `<button data-act="snap" data-id="${r.id}" data-i="${i}" aria-pressed="${!!r.photos[i]}">${r.photos[i] ? art(it.gear, it.surface, { box: BOX[i] }) : icon('camera')}<span>${r.photos[i] ? t + ', saved' : t}</span></button>`).join('')}</div><button class="btn big" data-act="pickup" data-id="${r.id}" ${n < 3 ? 'disabled' : ''}>${n < 3 ? `${3 - n} more to go` : 'Confirm pickup'}</button>`;
+  }
+  if (r.stage === 2) return `<h2>Enjoy it. Due back ${fmt(r.dates[1])}</h2><p>Bring it to ${SPOTS[r.spot]}. The same three photos are taken again and compared with the originals.</p><fieldset class="pickdmg"><legend>For the demo, how does it come back?</legend>${[0, 1, 2, 3].map(l => `<button data-act="return" data-id="${r.id}" data-l="${l}">${art(it.gear, it.surface, { damage: l, box: '90 50 220 165' })}<span>${RULES.bands[l].name}</span></button>`).join('')}</fieldset>`;
+  if (r.stage === 3) {
+    const compare = `<div class="compare" id="cmp">${art(it.gear, it.surface)}<div class="after">${art(it.gear, it.surface, { damage: r.level })}</div><i></i><b>Pickup</b><b>Return</b><label class="vh" for="cut">Compare pickup and return photos</label><input id="cut" type="range" min="0" max="100" value="50"></div><p class="hint">Drag to compare. The check is simulated in this demo.</p>`;
+    if (r.review) return `<h2>A reviewer is looking at this</h2>${compare}<p>A trained student reviewer compares both sets of photos. The ${money(q.hold)} stays on hold until they decide.</p><div class="demo"><p>Skip ahead to the decision.</p><button class="btn" data-act="decide" data-id="${r.id}">See the decision</button></div>`;
+    if (!r.level) return `<h2>No new damage found</h2>${compare}${lend ? `<p>If you agree, Waverly’s deposit is released right away.</p><button class="btn big" data-act="release" data-id="${r.id}">Release ${money(q.hold)} deposit</button>` : `<p>Your deposit is released as soon as ${esc(p.short)} confirms, or automatically after ${RULES.holdHours} hours.</p>${flip(r, 'lender')}`}`;
+    if (!r.claimed) return lend
+      ? `<h2>The check suggests: ${B.name.toLowerCase()}</h2>${compare}<p>For this level you can ask for ${B.min === B.max ? 'the full deposit' : `${B.min}% to ${B.max}% of the deposit`}.</p>${B.min === B.max ? '' : `<label for="claim">Your claim: <b id="cl">${B.min}% (${money(cents(q.hold * B.min / 100))})</b></label><input id="claim" type="range" min="${B.min}" max="${B.max}" value="${B.min}" data-hold="${q.hold}">`}<div class="btns"><button class="btn big" data-act="claim" data-id="${r.id}">Send claim to Waverly</button><button class="btn ghost" data-act="release" data-id="${r.id}">It’s fine, release the deposit</button></div>`
+      : `<h2>Something changed since pickup</h2>${compare}<p>${esc(p.short)} is reviewing the photos and may propose a deduction. You’ll get to answer before anything is charged.</p>${flip(r, 'lender')}`;
+    const c = cents(q.hold * r.cut / 100);
+    return lend ? `<h2>Claim sent for ${money(c)}</h2>${compare}<p>Waverly can accept it or ask for a review.</p>${flip(r, 'renter')}`
+      : `<h2>${esc(p.short)} asked for ${money(c)} of your deposit</h2>${compare}<p>That’s ${r.cut}% for ${B.name.toLowerCase()}. The other ${money(cents(q.hold - c))} comes back to you.</p><div class="btns"><button class="btn big" data-act="accept" data-id="${r.id}">Accept</button><button class="btn ghost" data-act="dispute" data-id="${r.id}">Ask for a review</button></div>`;
+  }
+  const me = lend ? 'lender' : 'renter', given = r.stars[me], c = cents(q.hold * (r.cut || 0) / 100);
+  return `<h2>All settled</h2><p>${c ? `${money(c)} of the deposit went to ${esc(p.short)}. The remaining ${money(cents(q.hold - c))} was released.` : `The full ${money(q.hold)} deposit was released.`}${r.reviewed ? ' The reviewer set the deduction at the lowest rate for this damage level.' : ''}</p><h3>${given ? 'Your rating' : `How was ${lend ? 'Waverly' : esc(p.short)}?`}</h3><div class="rate" role="group" aria-label="Rating">${[1, 2, 3, 4, 5].map(n => `<button data-act="rate" data-id="${r.id}" data-n="${n}" class="${given >= n ? 'on' : ''}" aria-pressed="${given === n}" aria-label="${plural(n, 'star')}"><svg viewBox="0 0 20 20"><path d="M10 1l2.800 5.800 6.200.900-4.500 4.400 1.100 6.300L10 15.400 4.400 18.400l1.100-6.300L1 7.700l6.200-.900Z"/></svg></button>`).join('')}</div><p>${given ? 'Thanks. Ratings appear once both people have left one.' : 'Both people rate each other, so good renters build a record too.'}</p><a class="btn" href="#browse">Find more gear</a>`;
+}
+
+// ---------- partial updates ----------
+function results() {
+  if (!$('#results')) return;
+  const q = S.q.trim().toLowerCase();
+  let L = all().filter(x => (!S.cat || x.surface === S.cat) && x.price <= (S.max >= 40 ? 1e9 : S.max) && (!S.saved || S.watch.includes(x.id)) && (!S.free || isFree(x, S.dates || weekend()))
+    && (!q || matches(x, q)));
+  const by = { low: (a, b) => a.price - b.price, high: (a, b) => b.price - a.price, rate: (a, b) => PEOPLE[b.owner].rating - PEOPLE[a.owner].rating }[S.sort];
+  if (by) L = L.slice().sort(by); else if (S.dates) L = [...L.filter(x => isFree(x, S.dates)), ...L.filter(x => !isFree(x, S.dates))];
+  $('#bh').textContent = q ? `Results for “${S.q.trim()}”` : S.cat ? surfaceName(S.cat) : S.saved ? 'Saved gear' : 'All gear';
+  $('#count').textContent = plural(L.length, 'listing');
+  $('#chips').innerHTML = [[q, 'q', `“${esc(S.q.trim())}”`], [S.cat, 'cat', S.cat && surfaceName(S.cat)], [S.dates, 'dates', S.dates && range(S.dates)], [S.max < 40, 'max', `Up to ${money(S.max)}`], [S.free, 'free', 'Only free'], [S.saved, 'saved', 'Saved']].filter(c => c[0]).map(([, k, t]) => `<button data-act="unchip" data-k="${k}" aria-label="Remove filter: ${t}">${t}${icon('x')}</button>`).join('');
+  $('#results').innerHTML = L.length ? L.map(card).join('') : `<div class="empty"><p>Nothing matches. Try other dates or a higher price.</p><button class="btn" data-act="clear">Clear filters</button></div>`;
+}
+function buyBox(id) {
+  const it = item(id), el = $('#buy'); if (!it || !el) return;
+  const q = pick && quote(it, pick), own = S.role === 'lender' && it.owner === S.lender;
+  el.innerHTML = `<p class="price"><b>${money(it.price)}</b> a day</p>${own ? `<p>This is your listing. Switch to the renter side to request it.</p><button class="btn big" data-act="role" data-r="renter">Switch to renter</button>` : `
+    <div class="fast" role="group" aria-label="Quick dates">${[['This weekend', weekend()], ['Next weekend', [WK + 7, WK + 9]], ['A week', [WK, WK + 6]]].map(([t, d]) => `<button data-act="fast" data-a="${d[0]}" data-b="${d[1]}" aria-pressed="${!!pick && pick[0] === d[0] && pick[1] === d[1]}" ${isFree(it, d) ? '' : 'disabled title="Booked for part of this"'}>${t}</button>`).join('')}</div>
+    ${calendar(it, month)}<p class="hint">${pick ? `${range(pick)}. Tap a day to change.` : 'Tap your first day, then your last.'}</p>
+    <label for="sp">Pickup spot</label><select id="sp">${SPOTS.map((s, i) => `<option value="${i}"${i === spot ? ' selected' : ''}>${s}</option>`).join('')}</select>
+    ${q ? `<dl><div><dt>${plural(q.days, 'day')} at ${money(it.price)}</dt><dd>${money(q.rent)}</dd></div><div><dt>Service fee (10%)</dt><dd>${money(q.fee)}</dd></div><div class="t"><dt>You pay</dt><dd id="total">${money(q.total)}</dd></div><div class="h"><dt>${icon('shield')} Deposit hold</dt><dd>${money(q.hold)}, returned</dd></div></dl>` : ''}
+    <button class="btn big" data-act="request" data-id="${it.id}" ${q ? '' : 'disabled'}>${q ? 'Request to rent' : 'Choose dates'}</button><p class="hint">You’re only charged if ${esc(PEOPLE[it.owner].short)} approves. No real payment in this demo.</p>`}`;
+  if (q) roll($('#total'), buyBox.last, q.total);
+  buyBox.last = q ? q.total : null;
+}
+const thread = id => S.threads[id] || (S.threads[id] = [{ by: item(id).owner, t: 'Hi! Happy to answer anything about this. Pickup is easy most evenings.' }]);
+const bubbles = id => thread(id).map(m => `<p class="${m.by === (S.role === 'lender' ? S.lender : 'waverly') ? 'mine' : ''}">${esc(m.t)}</p>`).join('');
+function send(id, text) {
+  text = text.trim(); if (!text) return;
+  const lend = S.role === 'lender', me = lend ? S.lender : 'waverly', other = lend ? 'waverly' : item(id).owner;
+  thread(id).push({ by: me, t: text }); save(); $('#log').innerHTML = bubbles(id);
+  setTimeout(() => { if ($('#say')?.dataset.id === id) { $('#log').insertAdjacentHTML('beforeend', '<p class="typing" aria-label="Typing"><i></i><i></i><i></i></p>'); $('#log').scrollTop = 1e6; } }, 300);
+  setTimeout(() => {
+    const t = text.toLowerCase(), it = item(id);
+    const a = lend ? 'Great, thank you!' : /free|avail|weekend/.test(t) ? (isFree(it, weekend()) ? 'Yes, it’s free this weekend. Send a request and I’ll approve it.' : 'It’s taken this weekend, but the calendar shows what’s open.') : /fit|size/.test(t) ? `It’s listed as ${it.size}. We can check the fit at pickup.` : /meet|pm|am|pick/.test(t) ? `That works. I’ll be at ${SPOTS[it.spot]}.` : 'Sounds good. Let me know if anything else comes up.';
+    thread(id).push({ by: other, t: a }); save();
+    if ($('#say')?.dataset.id === id) { $('#log').innerHTML = bubbles(id); $('#log').scrollTop = 1e6; }
+  }, 1300);
+  $('#log').scrollTop = 1e6;
+}
+// Home page: try each damage level and see where the deposit goes
+function proof() {
+  const el = $('#proof'); if (!el) return;
+  const it = item('snowboard'), hold = deposit(it), B = RULES.bands[demoLevel], lo = cents(hold * B.min / 100), hi = cents(hold * B.max / 100), x = $('#cmp')?.style.getPropertyValue('--x') || '50%';
+  el.innerHTML = `<div class="compare" id="cmp" style="--x:${x}">${art('snowboard', 'snow')}<div class="after">${art('snowboard', 'snow', { damage: demoLevel })}</div><i></i><b>Pickup</b><b>Return</b><label class="vh" for="cut">Compare pickup and return photos</label><input id="cut" type="range" min="0" max="100" value="${parseFloat(x)}"></div>
+    <div class="verdict"><h3 id="pl">How did it come back?</h3><div class="seg" role="group" aria-labelledby="pl">${[0, 1, 2, 3].map(l => `<button data-act="level" data-l="${l}" aria-pressed="${l === demoLevel}">${['No damage', 'Minor', 'Moderate', 'Severe'][l]}</button>`).join('')}</div>
+    <div class="split" aria-hidden="true"><i style="width:${B.max}%"></i></div>
+    <p class="big">${!demoLevel ? `All ${money(hold)} goes back to the renter` : lo === hi ? `The lender can claim the full ${money(hold)}` : `The lender can claim ${money(lo)} to ${money(hi)}`}</p>
+    <p>${demoLevel ? `That’s ${B.min === B.max ? '100%' : `${B.min}% to ${B.max}%`} of a ${money(hold)} deposit. The renter can accept or ask for a review before anything is charged.` : `The deposit is a hold, not a charge. It’s released ${RULES.holdHours} hours after return, or sooner if the lender confirms.`}</p></div>`;
+}
+function earn() {
+  const g = $('#eg'); if (!g) return; const it = item(g.value), d = +$('#ed').value;
+  $('#edn').textContent = d; $('#esum').innerHTML = `<b>${money(it.price * d)}</b> a month, at ${money(it.price)} a day`;
+}
+function lister() {
+  const f = $('#lister'); if (!f) return;
+  const v = Math.min(3000, Math.max(20, +f.value.value || 20)), sug = Math.min(60, Math.max(2, Math.round(v * .045)));
+  draft = { gear: f.gear.value, title: f.title.value, size: f.size.value, cond: f.cond.value, value: v, price: +f.price.value, spot: +f.spot.value, off: [...f.querySelectorAll('[name=off]:checked')].map(x => +x.value) };
+  $('#lpn').textContent = money(draft.price);
+  $('#lh').innerHTML = `Suggested for gear at this value: ${money(sug)} a day. <button type="button" data-act="suggest" data-p="${sug}">Use ${money(sug)}</button>`;
+  $('#prev').innerHTML = card({ ...draft, id: 'preview', title: draft.title || 'Your title', surface: LISTINGS.find(x => x.gear === draft.gear).surface, owner: S.lender, busy: [] }) + `<p>Deposit held from each renter: <b>${money(deposit(draft))}</b></p>`;
+  $('#prev').inert = true;
+}
+
+// ---------- actions ----------
+const freshPhotos = () => [0, 0, 0];
+function openItem(id, dates) { S.dates = dates || S.dates; go('item-' + id); }
+function settle(r, cut) { r.cut = cut; r.stage = 4; }
+const acts = {
+  watch(d) { const was = S.watch; S.watch = was.includes(d.id) ? was.filter(x => x !== d.id) : [...was, d.id]; document.querySelectorAll(`.heart[data-id="${d.id}"]`).forEach(b => { const on = S.watch.includes(d.id); b.classList.toggle('on', on); b.classList.toggle('pop', on); b.setAttribute('aria-pressed', on); }); S.watch.includes(d.id) ? toast('Saved') : toast('Removed from saved', () => { S.watch = was; render(1); }); },
+  cat(d) { S.cat = d.c; S.q = ''; S.saved = false; go('browse'); },
+  clear() { const { q, cat, max, free, saved, dates } = S; Object.assign(S, { q: '', cat: '', max: 40, free: false, saved: false, dates: null }); render(1); toast('Filters cleared', () => { Object.assign(S, { q, cat, max, free, saved, dates }); render(1); }); },
+  unchip(d) { S[d.k] = { q: '', cat: '', dates: null, max: 40, free: false, saved: false }[d.k]; render(1); $('#fs').focus({ preventScroll: true }); },
+  undo() { const f = toast.undo; $('#toast').className = ''; toast.undo = null; if (f) f(); },
+  theme() { Theme.toggle(); },
+  open(d) { go('item-' + d.id); },
+  cellday(d) { openItem(d.id, [+d.n, +d.n]); },
+  view(d, el) { const it = item(d.id); $('#stage').innerHTML = art(it.gear, it.surface, { box: BOX[d.i] }); document.querySelectorAll('.thumbs button').forEach(b => b.setAttribute('aria-pressed', b === el)); },
+  fast(d) { pick = S.dates = [+d.a, +d.b]; month = monthOf(pick[0]); buyBox(route()[1]); $(`.fast [data-a="${d.a}"][data-b="${d.b}"]`)?.focus(); },
+  level(d) { demoLevel = +d.l; proof(); $(`[data-act=level][data-l="${d.l}"]`)?.focus({ preventScroll: true }); },
+  role(d) { S.role = d.r; render(1); toast(`Now viewing as ${PEOPLE[d.r === 'lender' ? S.lender : 'waverly'].name}`); },
+  flip(d) { S.role = d.r; if (d.r === 'lender') S.lender = item(rental(d.id).item).owner; render(); toast(`Now viewing as ${PEOPLE[d.r === 'lender' ? S.lender : 'waverly'].name}`); },
+  month(d) { month = Math.max(0, month + +d.d); buyBox(route()[1]); },
+  day(d) {
+    const n = +d.n, it = item(route()[1]);
+    pick = pick && pick[0] === pick[1] && n > pick[0] && isFree(it, [pick[0], n]) ? [pick[0], n] : [n, n];
+    S.dates = pick; buyBox(it.id); $(`#buy [data-n="${n}"]`)?.focus();
+  },
+  request(d) {
+    const r = { id: 'r' + Date.now().toString(36), item: d.id, dates: pick, spot, stage: 0, at: Date.now(), photos: freshPhotos(), level: 0, cut: 0, stars: {} };
+    S.rentals.unshift(r); S.role = 'renter'; go('rental-' + r.id); toast('Request sent');
+  },
+  approve(d) { rental(d.id).stage = 1; render(); toast('Approved. Waverly has been told.'); },
+  decline(d) { rental(d.id).stage = 'declined'; S.role = 'renter'; render(); },
+  expire(d) { rental(d.id).stage = 'expired'; render(); },
+  cancel(d) { rental(d.id).stage = 'cancelled'; render(); toast('Request cancelled', () => { const r = rental(d.id); if (r) { r.stage = 0; render(); } }); },
+  snap(d) { rental(d.id).photos[d.i] = 1; render(1); $(`[data-act=snap][data-i="${d.i}"]`)?.focus(); },
+  pickup(d) { rental(d.id).stage = 2; render(); toast('Pickup logged'); },
+  return(d) { Object.assign(rental(d.id), { stage: 3, level: +d.l }); S.role = 'lender'; S.lender = item(rental(d.id).item).owner; render(); toast(`Returned. Now viewing as ${PEOPLE[S.lender].name}`); },
+  claim(d) { const r = rental(d.id); r.cut = +($('#claim')?.value || 100); r.claimed = true; render(); },
+  release(d) { settle(rental(d.id), 0); render(); toast('Deposit released'); },
+  accept(d) { settle(rental(d.id), rental(d.id).cut); render(); },
+  dispute(d) { rental(d.id).review = true; render(); },
+  decide(d) { const r = rental(d.id); r.reviewed = true; settle(r, RULES.bands[r.level].min); render(); },
+  rate(d) { rental(d.id).stars[S.role] = +d.n; render(1); },
+  quick(d, el) { send(d.id, el.textContent); },
+  suggest(d) { $('#lp').value = d.p; lister(); },
+  tour() { S.tour = !S.tour; tour(); },
+  about() { go('about'); },
+  reset() { S = fresh(); draft = null; edited = false; pick = null; save(); go('home'); render(); toast('Demo reset'); },
+  step() {
+    const n = tourStep(), r = latest();
+    if (n < 2) { S.role = 'renter'; pick = null; return openItem('skis', isFree(item('skis'), weekend()) ? weekend() : null); }
+    S.role = n === 2 || (r.stage === 3 && !r.claimed) ? 'lender' : 'renter'; if (S.role === 'lender') S.lender = item(r.item).owner;
+    go('rental-' + r.id);
+  }
+};
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-act]'); if (!b || b.disabled) return;
+  e.preventDefault(); acts[b.dataset.act](b.dataset, b); save(); tour();
+});
+document.addEventListener('submit', e => {
+  e.preventDefault(); const f = e.target;
+  if (f.id === 'find') { S.q = $('#q').value; S.cat = ''; S.saved = false; go('browse'); }
+  if (f.id === 'when') { S.q = $('#hq').value; S.cat = ''; S.saved = false; S.free = !!S.dates; go('browse'); }
+  if (f.id === 'say') { send(f.dataset.id, $('#msg').value); $('#msg').value = ''; }
+  if (f.id === 'lister') {
+    lister(); if (!draft.title.trim()) return $('#lt').focus();
+    const id = 'mine' + Date.now().toString(36);
+    S.added.unshift({ ...draft, id, surface: LISTINGS.find(x => x.gear === draft.gear).surface, owner: S.lender, busy: [], about: 'New listing.' });
+    draft = null; edited = false; S.role = 'lender'; go('item-' + id); toast('Your listing is live');
+  }
+  save();
+});
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.dataset.field === 'dates') { S.dates = t.value ? t.value.split('-').map(Number) : null; pick = null; if ($('#results')) results(); else if (route()[0] === 'home') { const y = scrollY, q = $('#hq').value; render(1); $('#hq').value = q; $('#hd').focus({ preventScroll: true }); scrollTo(0, y); } }
+  if (t.matches('.combo input')) suggestions(t);
+  if (t.name === 'cat') { S.cat = t.value; results(); }
+  if (t.id === 'fm') { S.max = +t.value; $('#fmn').textContent = money(S.max) + (S.max >= 40 ? '+' : ''); results(); }
+  if (t.id === 'ff') { S.free = t.checked; results(); }
+  if (t.id === 'fw') { S.saved = t.checked; results(); }
+  if (t.id === 'fs') { S.sort = t.value; results(); }
+  if (t.id === 'sp') spot = +t.value;
+  if (t.id === 'cut') $('#cmp').style.setProperty('--x', t.value + '%');
+  if (t.id === 'claim') $('#cl').textContent = `${t.value}% (${money(cents(t.dataset.hold * t.value / 100))})`;
+  if (t.id === 'eg' || t.id === 'ed') earn();
+  if (t.closest('#lister')) {
+    // Fill in sensible details for the chosen gear until the person types their own
+    if (t.name === 'gear' && !edited) { const x = LISTINGS.find(l => l.gear === t.value), f = $('#lister'); f.title.value = x.title; f.size.value = x.size; f.cond.value = x.cond; f.value.value = x.value; f.price.value = x.price; }
+    if (['title', 'size', 'value', 'price'].includes(t.name)) edited = true;
+    lister();
+  }
+  save();
+});
+
+// ---------- router ----------
+const route = () => { const h = location.hash.slice(1) || 'home', i = h.indexOf('-'); return i < 0 ? [h] : [h.slice(0, i), h.slice(i + 1)]; };
+let lastItem = null;
+function render(stay) {
+  const [p, id] = route();
+  if (p === 'item' && item(id)) {
+    const it = item(id);
+    if (lastItem !== id) { month = 0; spot = it.spot; }
+    pick = S.dates && isFree(it, S.dates) ? S.dates : null; lastItem = id;
+    if (pick) month = monthOf(pick[0]); buyBox.last = null;
+  }
+  if (p === 'list') S.role = 'lender';
+  chrome();
+  $('#main').innerHTML = (Object.hasOwn(pages, p) ? pages[p] : pages.lost)(id);
+  if (p === 'item') buyBox(id);
+  results(); earn(); proof(); lister(); tour(); save(); Theme.sync();
+  const h = $('#main h1'); document.title = p === 'home' || !h ? 'GearLend demo' : h.textContent + ' | GearLend';
+  $('#main').classList.toggle('rise', stay !== 1 && !morph);
+  if (stay !== 1) { scrollTo(0, 0); if (render.ran) $('#main').focus({ preventScroll: true }); }
+  render.ran = true;
+}
+
+// Opening a card grows its picture into the item page, where supported
+let morph = null;
+addEventListener('hashchange', () => {
+  const pic = morph; morph = null;
+  if (!pic || !pic.isConnected || !document.startViewTransition || calm.matches || route()[0] !== 'item') return render();
+  pic.style.viewTransitionName = 'gear';
+  const t = document.startViewTransition(() => { morph = true; render(); morph = null; const s = $('#stage'); if (s) s.style.viewTransitionName = 'gear'; });
+  t.ready.catch(() => {}); t.finished.catch(() => {}).then(() => { const s = $('#stage'); if (s) s.style.viewTransitionName = ''; });
+});
+
+// ---------- pointer and keyboard touches ----------
+document.addEventListener('click', e => { const a = e.target.closest('.card a[href^="#item-"], .card [data-act=cellday]'); morph = a ? a.closest('.card').querySelector('a') : null; }, true);
+document.addEventListener('focusin', e => { if (e.target.matches('.combo input')) suggestions(e.target); if (e.target.matches('.days button')) stretch(e.target); });
+document.addEventListener('focusout', e => { if (e.target.matches('.combo input')) shut(e.target); });
+document.addEventListener('mousedown', e => { if (e.target.closest('.sug')) e.preventDefault(); });
+document.addEventListener('keydown', e => {
+  const t = e.target;
+  if (e.key === '/' && !e.ctrlKey && !e.metaKey && !t.matches('input:not([type=range],[type=checkbox],[type=radio]),select,textarea')) { e.preventDefault(); $('#q').focus(); $('#q').select(); return; }
+  if (!t.matches?.('.combo input')) return;
+  const ul = t.nextElementSibling, o = [...ul.querySelectorAll('[role=option]')], cur = o.findIndex(x => x.getAttribute('aria-selected') === 'true');
+  if (e.key === 'Escape' && !ul.hidden) { e.preventDefault(); shut(t); }
+  if (e.key === 'Enter' && !ul.hidden && cur >= 0) { e.preventDefault(); o[cur].click(); }
+  if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && o.length) {
+    e.preventDefault(); if (ul.hidden) return suggestions(t);
+    const n = (cur + (e.key === 'ArrowDown' ? 1 : cur < 0 ? 0 : -1) + o.length) % o.length;
+    o.forEach((x, i) => x.setAttribute('aria-selected', i === n)); t.setAttribute('aria-activedescendant', o[n].id); o[n].scrollIntoView({ block: 'nearest' });
+  }
+});
+// Preview the range while choosing the last day
+function stretch(b) {
+  const it = item(route()[1]), n = +b.dataset.n, on = pick && pick[0] === pick[1] && n > pick[0] && isFree(it, [pick[0], n]);
+  document.querySelectorAll('.days button').forEach(x => x.classList.toggle('hov', !!on && +x.dataset.n > pick[0] && +x.dataset.n <= n));
+}
+document.addEventListener('pointerover', e => { const b = e.target.closest?.('.days button'); if (b) stretch(b); else if ($('.days .hov')) document.querySelectorAll('.hov').forEach(x => x.classList.remove('hov')); });
+if (matchMedia('(hover: hover)').matches) document.addEventListener('pointermove', e => {
+  const k = $('.kit'); if (!k || calm.matches || !e.target.closest('.hero')) return;
+  k.style.setProperty('--px', (e.clientX / innerWidth - .5).toFixed(3)); k.style.setProperty('--py', (e.clientY / innerHeight - .5).toFixed(3));
+});
+addEventListener('scroll', () => $('#top').classList.toggle('up', scrollY > 8), { passive: true });
+setInterval(() => document.querySelectorAll('.count').forEach(el => {
+  const r = rental(el.dataset.id); if (!r) return;
+  if (r.at && Date.now() > r.at + RULES.approvalHours * 36e5) { r.stage = 'expired'; render(1); } else el.textContent = left(r);
+}), 1000);
+
+const hot = window.claude?.hot;
+hot?.snapshot?.(() => S);
+const start = d => { load(d && d.stamp ? d : null); render(); };
+if (hot?.ready) hot.ready(start); else start(hot?.data);
+}
